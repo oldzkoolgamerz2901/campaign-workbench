@@ -94,7 +94,7 @@ class WritingDeletionIntegrationTest : StringSpec({
         writing.open(campaign, draft.id).isLeft() shouldBe true
         delete("?revision=1").statusCode() shouldBe 404
     }
-    "deletion preserves orphan exported and approved history, prepared copies and existing recovery after restart" {
+    "deletion preserves orphan exported and approved history, independent copies and existing recovery after restart" {
         val c = context!!
         val campaigns = c.getBean(CampaignService::class.java)
         val campaign = campaigns.register(RegisterCampaign("Delete origin", root.toString())).getOrNull()!!.id
@@ -121,23 +121,26 @@ class WritingDeletionIntegrationTest : StringSpec({
         val artifact = exports.create(campaign, draft.id, CreateExport(1, capture, report.fingerprint, true)).getOrNull()!!
         var session = prep.create(campaign, CreateSession("Frozen", "")).getOrNull()!!
         session = prep.addHistoricalSource(context!!, campaign, session.id, HistoricalSource(0, capture, "source.md", null)).getOrNull()!!
-        session = prep.addDraft(campaign, session.id, AddDraft(session.revision, draft.id, 1)).getOrNull()!!
+        session = prep.addHistoricalDraft(context!!, campaign, session.id, AddDraft(session.revision, draft.id, 1)).getOrNull()!!
         session = prep.save(campaign, session.id, SaveSession(session.revision, session.title, "", "Session note", session.items.map { ItemNotes(it.id, "Item note") })).getOrNull()!!
         val view = prep.view(campaign, session.id).getOrNull()!!
         val retained = revisions.get(campaign, draft.id, 1)!!
         val oldWorkspace = recovery.restore(recovery.backup(campaign).getOrNull()!!).getOrNull()!!
         val oldArchive = recovery.archive(oldWorkspace.id).getOrNull()!!
         val tx = c.getBean(Transactions::class.java)
-        tx.run<Unit> { writing.delete(campaign, draft.id, 1).isRight() shouldBe true; Either.Left(Failure.Invalid("test.rollback", "rollback")) }.isLeft() shouldBe true
+        val impact = writing.delete(campaign, draft.id, 1).leftOrNull() as Failure.Conflict
+        impact.message.contains("Item notes to remove: 1") shouldBe true
+        tx.run<Unit> { writing.delete(campaign, draft.id, 1, impact.confirmation).isRight() shouldBe true; Either.Left(Failure.Invalid("test.rollback", "rollback")) }.isLeft() shouldBe true
         writing.open(campaign, draft.id).getOrNull() shouldBe draft
-        writing.delete(campaign, draft.id, 1).isRight() shouldBe true
+        prep.open(campaign, session.id).getOrNull() shouldBe session
+        writing.delete(campaign, draft.id, 1, impact.confirmation).isRight() shouldBe true
         writing.delete(campaign, unexported.id, 0).isRight() shouldBe true
         writing.delete(campaign, draft.id, 1).leftOrNull()!!.code shouldBe "writing.not-found"
         writing.save(campaign, draft.id, SaveDraft(1, draft.fields)).leftOrNull()!!.code shouldBe "writing.not-found"
-        prep.addDraft(campaign, session.id, AddDraft(session.revision, draft.id, 1)).isLeft() shouldBe true
+        prep.addHistoricalDraft(context!!, campaign, session.id, AddDraft(session.revision, draft.id, 1)).isLeft() shouldBe true
         writing.list(campaign).getOrNull()!!.drafts shouldBe listOf(keep)
-        prep.open(campaign, session.id).getOrNull() shouldBe session
-        prep.view(campaign, session.id).getOrNull() shouldBe view
+        prep.open(campaign, session.id).getOrNull() shouldBe session.copy(revision = session.revision + 1, items = session.items.take(1))
+        prep.view(campaign, session.id).getOrNull() shouldBe view.copy(items = view.items.take(1))
         revisions.get(campaign, draft.id, 1) shouldBe retained
         Files.readAllBytes(root.resolve("source.md")).contentEquals(original) shouldBe true
         recovery.archive(oldWorkspace.id).getOrNull()!!.contentEquals(oldArchive) shouldBe true
@@ -151,7 +154,7 @@ class WritingDeletionIntegrationTest : StringSpec({
         jdbc.queryForObject("SELECT count(*) FROM writing.export_artifact WHERE campaign = ? AND draft = ?", Long::class.java, campaign, draft.id) shouldBe 1
         context!!.close(); context = start()
         context!!.getBean(WritingService::class.java).open(campaign, draft.id).isLeft() shouldBe true
-        context!!.getBean(PreparationService::class.java).view(campaign, session.id).getOrNull() shouldBe view
+        context!!.getBean(PreparationService::class.java).view(campaign, session.id).getOrNull() shouldBe view.copy(items = view.items.take(1))
         context!!.getBean(RecoveryService::class.java).detail(restored.id, "export:${artifact.id}").getOrNull()!!.markdown shouldBe artifact.report.markdown
     }
     "campaign lock rejects a stale deletion after a save and a late save cannot resurrect a deleted row" {

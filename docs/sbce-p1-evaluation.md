@@ -28,6 +28,7 @@ Existing test locations below describe **observed assertions**, not a claim of f
 | --- | --- | --- |
 | WSD-R1.1 | `WritingIntegrationTest.kt`: saved revision equals 1; persisted fields checked | Covered at service level |
 | WSD-R1.2 | `WritingIntegrationTest.kt`: `writing.stale-revision`; `writing.spec.ts`: conflicting edit retained | Covered at service and browser levels |
+| WSD-R1.3 | C6 follow-up. SessionLibraryIntegrationTest checks rejection, stale active Scene effects and confirmed changes. writing-delete.spec.ts checks cancellation, retry and the open table. | Save, upload and Markdown share the guard. |
 | WSD-R2.1 | `WritingIntegrationTest.kt`: cross-campaign open/save rejected | Covered at service level |
 | WSD-R2.2 | `WritingIntegrationTest.kt`: restart and open of saved draft | Covered at service level |
 | WSD-R3.1 | `WritingIntegrationTest.kt`: incomplete title saved and preview flags issue | Covered at service level |

@@ -50,7 +50,7 @@ test('unified Source Add, explicit destination, duplicate status, edit reuse and
       .click();
     await expect(page.getByLabel('Current session')).toHaveValue(f.sessions[0].id);
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     await expect(
       reader.getByRole('button', { name: 'View in Prepare', exact: true }),
     ).toBeVisible();
@@ -114,6 +114,10 @@ test('Library layout, independent scrolling, card geometry, diagnostics and stal
     await expect(reader.getByRole('heading', { name: 'Passage 20', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Clear search', exact: true }).click();
     await firstCard.click();
+    await expect(
+      reader.getByRole('heading', { name: 'Card 00', exact: true, level: 2 }),
+    ).toBeVisible();
+    await expect(reader.getByText('Long reading passage 0.', { exact: true })).toBeVisible();
     for (const size of [
       { width: 1280, height: 800 },
       { width: 1440, height: 900 },
@@ -150,7 +154,7 @@ test('Library layout, independent scrolling, card geometry, diagnostics and stal
     await reader.getByRole('button', { name: 'Open full document', exact: false }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
     await writeFile(join(f.root, 'card-0.md'), card('Changed source'));
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await expect(
       reader.getByRole('button', { name: 'Reload selected document', exact: true }),
     ).toBeVisible();
@@ -228,7 +232,7 @@ test('failed Add retries safely and a delayed Add keeps its captured destination
     await expect(
       reader.getByRole('heading', { name: 'Card 01', exact: true, level: 2 }),
     ).toBeVisible();
-    await expect(reader.getByText('Already in session', { exact: true })).toHaveCount(0);
+    await expect(reader.getByText('In session', { exact: true })).toHaveCount(0);
     expect(
       (
         await (
@@ -292,7 +296,7 @@ test('Draft precedence, update direction, changed/missing originals and deletion
     await page.getByRole('button', { name: /Associated revision npc/ }).click();
     await expect(reader.getByText('Saved Draft wins.', { exact: true })).toBeVisible();
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     associated = await (
       await request.put(`${base}/drafts/${associated.id}`, {
         data: {
@@ -301,39 +305,62 @@ test('Draft precedence, update direction, changed/missing originals and deletion
         },
       })
     ).json();
-    await page.getByRole('button', { name: 'Reload catalogue', exact: true }).click();
-    await expect(reader.getByText('Prepared · Update available', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     await expect(reader.getByRole('button', { name: 'Add to session', exact: true })).toHaveCount(
       0,
     );
     await writeFile(join(f.root, 'card-0.md'), card('Changed original', source.card));
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
-    await reader.getByRole('button', { name: 'Reload selected document', exact: true }).click();
+    const reload = reader.getByRole('button', { name: 'Reload selected document', exact: true });
+    await expect(reload).toBeEnabled();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const refreshPath = `**${base}/sources/refresh`;
+    await page.route(
+      refreshPath,
+      async (route) => {
+        await gate;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      const requestStarted = page.waitForRequest(refreshPath);
+      await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
+      await requestStarted;
+      await expect(reload).toBeDisabled();
+    } finally {
+      release();
+    }
+    await reload.click();
     await expect(reader.getByText('Newer saved revision.', { exact: true })).toBeVisible();
     await rm(join(f.root, 'card-0.md'));
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await reader.getByRole('button', { name: 'Reload selected document', exact: true }).click();
     await expect(reader.getByText('Newer saved revision.', { exact: true })).toBeVisible();
     await reader.getByText('Details', { exact: true }).click();
     await expect(reader.getByText(/card-0.md · unavailable/)).toBeVisible();
     await page.getByRole('button', { name: /Independent document npc/ }).click();
     await expect(reader.getByText('Draft-only text.', { exact: true })).toBeVisible();
-    // Restore the original Source and delete only the associated working Draft.
+    // Restore the original Source and confirm removal of the linked membership.
     await writeFile(join(f.root, 'card-0.md'), card('Restored Source', source.card));
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
-    expect(
-      (
-        await request.delete(`${base}/drafts/${associated.id}?revision=${associated.revision}`)
-      ).ok(),
-    ).toBe(true);
-    await page.getByRole('button', { name: 'Reload catalogue', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
+    const deletion = `${base}/drafts/${associated.id}?revision=${associated.revision}`;
+    const review = await request.delete(deletion);
+    expect(review.status()).toBe(409);
+    const impact = await review.json();
+    expect(impact.detail).toContain('First destination');
+    expect((await request.delete(deletion + '&confirmation=' + impact.confirmation)).status()).toBe(
+      204,
+    );
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await page.getByRole('button', { name: /Restored Source npc/ }).click();
     await expect(
       reader.getByRole('heading', { name: 'Restored Source', exact: true, level: 2 }),
     ).toBeVisible();
     expect(
       (await (await request.get(`${base}/sessions/${f.sessions[0].id}`)).json()).items,
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
@@ -365,7 +392,7 @@ test('Library navigation retains failed Writing edits until successful save and 
     await page
       .getByLabel('Markdown body', { exact: true })
       .fill('# Keep local edits\nDo not lose this text.');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Save failed');
+    await expect(page.getByLabel('Card save status')).toHaveText('Save failed');
     page.once('dialog', (dialog) => dialog.dismiss());
     await page
       .getByRole('navigation', { name: 'Workspace mode' })
@@ -377,7 +404,7 @@ test('Library navigation retains failed Writing edits until successful save and 
     );
     await page.unroute(pattern);
     await page.getByRole('button', { name: 'Retry save', exact: true }).click();
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await page
       .getByRole('navigation', { name: 'Workspace mode' })
       .getByRole('button', { name: 'Library', exact: true })
@@ -401,6 +428,234 @@ test('Library navigation retains failed Writing edits until successful save and 
       .getByRole('button', { name: 'Play', exact: true })
       .click();
     await expect(page.getByLabel('Current session')).toHaveValue('');
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('C2 reviews captured Markdown, cancels, updates in place, keeps local work and rejects stale review', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90000);
+  const f = await fixture(request);
+  const base = `/api/campaigns/${f.campaign.id}`;
+  const reader = page.getByRole('article', { name: 'Selected Library document' });
+  const dialog = page.getByRole('dialog', { name: 'Review Markdown changes' });
+  const review = reader.getByRole('button', { name: 'Review changes' });
+  const refresh = page.getByRole('button', { name: 'Refresh Markdown', exact: true });
+  const update = dialog.getByRole('button', { name: 'Update from Markdown' });
+  try {
+    await page.goto(`${f.url}&session=${f.sessions[0].id}`);
+    await page.getByRole('button', { name: /Card 00 npc/ }).click();
+    await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
+    const catalogue = await (await request.get(`${base}/cards`)).json();
+    const row = catalogue.entries.find((e: { title: string }) => e.title === 'Card 00');
+    const current = async () => (await request.get(`${base}/drafts/${row.draft}`)).json();
+    const file = join(f.root, 'card-0.md');
+    const changed = card('Card 00', row.card)
+      .replace('  summary: Authored Card 00 summary.\n', '')
+      .replace('Long reading passage 30.', 'A new fact about the harbour.');
+    await writeFile(file, changed);
+    await refresh.click();
+    await review.click();
+    await expect(dialog.getByText('Will be removed')).toBeVisible();
+    await expect(dialog.getByText(/Used in First destination/)).toBeVisible();
+    await expect(dialog.getByText(/A new fact/).first()).toBeVisible();
+    await dialog.getByText('Show full document').click();
+    await expect(dialog.getByText(/Passage 44/).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect((await current()).revision).toBe(row.revision);
+    await review.click();
+    await update.click();
+    await expect(page.getByText('Card updated from Markdown.')).toBeVisible();
+    await expect(reader.getByText('A new fact about the harbour.', { exact: true })).toBeVisible();
+    const saved = await current();
+    expect(saved).toMatchObject({
+      id: row.draft,
+      card: row.card,
+      revision: row.revision + 1,
+      fields: { summary: '' },
+    });
+    await writeFile(file, card('External', row.card));
+    await refresh.click();
+    await review.click();
+    await expect(update).toBeVisible();
+    expect(
+      (
+        await request.put(`${base}/drafts/${row.draft}`, {
+          data: {
+            revision: saved.revision,
+            fields: { ...saved.fields, title: 'Local' },
+          },
+        })
+      ).ok(),
+    ).toBeTruthy();
+    await update.click();
+    await expect(dialog.getByRole('alert')).toContainText('changed');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await reader.getByRole('button', { name: 'Reload selected document' }).click();
+    await expect(reader.getByText('Card and Markdown both changed')).toBeVisible();
+    await review.click();
+    await dialog.getByRole('button', { name: 'Keep my card' }).click();
+    await expect(page.getByText('Saved card kept. Markdown file unchanged.')).toBeVisible();
+    await refresh.click();
+    await expect(page.getByText(/Markdown refreshed/)).toBeVisible();
+    await expect(review).toHaveCount(0);
+    expect((await current()).fields.title).toBe('Local');
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('C3 refresh, search, safe selection, distinct session count and partial results', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(60_000);
+  const f = await fixture(request);
+  const base = `/api/campaigns/${f.campaign.id}`;
+  const reader = page.getByRole('article', { name: 'Selected Library document' });
+  const refresh = page.getByRole('button', { name: 'Refresh Markdown', exact: true });
+  const changes = page.getByRole('dialog');
+  try {
+    await page.goto(`${f.url}&session=${f.sessions[0].id}`);
+    for (const n of [0, 1]) {
+      await page.getByRole('button', { name: new RegExp('^Card 0' + n + ' npc') }).click();
+      await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
+      await expect(reader.getByText('In session', { exact: true })).toBeVisible();
+    }
+    const catalogue = await (await request.get(base + '/cards')).json();
+    const draftIds: string[] = [];
+    for (const n of [0, 1, 2, 3]) {
+      const row = catalogue.entries.find((e: { title: string }) => e.title === 'Card 0' + n);
+      const path = 'card-' + n + '.md';
+      const draft = await (
+        await request.post(base + '/cards/edit-source', {
+          data: { capture: catalogue.capture, path },
+        })
+      ).json();
+      draftIds.push(draft.id);
+      if (n === 2)
+        expect(
+          (
+            await request.put(base + '/drafts/' + draft.id, {
+              data: { revision: draft.revision, fields: { ...draft.fields, quote: 'Local' } },
+            })
+          ).ok(),
+        ).toBe(true);
+      if (n === 3) await rm(join(f.root, path));
+      else await writeFile(join(f.root, path), card('Changed ' + n, row.card));
+    }
+    await page.getByLabel('Search Library', { exact: true }).fill('Card 09');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.locator('.catalogue-row')).toHaveCount(1);
+    await refresh.click();
+    await expect(page.getByRole('status').filter({ hasText: /2 markdown changed/ })).toBeVisible();
+    await expect(page.locator('.catalogue-row')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await page.locator('markdown-updates').getByRole('button', { name: 'Review changes' }).click();
+    await changes.getByRole('button', { name: /Issues/ }).click();
+    await expect(changes.getByText('File missing', { exact: true })).toBeVisible();
+    await expect(changes.getByText('Both changed', { exact: true })).toBeVisible();
+    await expect(changes.getByText('Conflict', { exact: true }).first()).toBeVisible();
+    await expect(changes.getByRole('checkbox')).toHaveCount(0);
+    await changes.getByRole('button', { name: /Markdown changes/ }).click();
+    const search = changes.getByLabel('Search Markdown changes');
+    await search.fill('card-0.md');
+    await changes.getByRole('checkbox').check();
+    await search.fill('');
+    await changes.getByText('Select all safe updates').click();
+    await expect(changes.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    await changes.getByRole('button', { name: 'Review selected (2)' }).click();
+    await expect(changes.getByText(/2 selected · Used in 1 session/)).toBeVisible();
+    await changes.getByRole('button', { name: 'Back' }).click();
+    await page.keyboard.press('Escape');
+    await expect(changes).toBeHidden();
+    const read = async (n: number) => (await request.get(base + '/drafts/' + draftIds[n])).json();
+    expect((await read(0)).fields.title).toBe('Card 00');
+    await page.locator('markdown-updates').getByRole('button', { name: 'Review changes' }).click();
+    await expect(changes.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await changes.getByText('Select all safe updates').click();
+    await changes.getByRole('button', { name: 'Review selected (2)' }).click();
+    await expect(changes.getByText(/2 selected/)).toBeVisible();
+    const second = await read(1);
+    expect(
+      (
+        await request.put(base + '/drafts/' + second.id, {
+          data: { revision: second.revision, fields: { ...second.fields, title: 'Concurrent' } },
+        })
+      ).ok(),
+    ).toBe(true);
+    await changes.getByRole('button', { name: 'Update selected cards' }).click();
+    await expect(changes.getByText('1 updated · 1 unresolved')).toBeVisible();
+    await expect(changes.getByText(/captured file changed/)).toBeVisible();
+    await changes.getByText('Done', { exact: true }).click();
+    expect((await read(0)).fields.title).toBe('Changed 0');
+    expect((await read(1)).fields.title).toBe('Concurrent');
+    expect((await read(2)).fields.quote).toBe('Local');
+    await page.route('**/sources/refresh', (route) =>
+      route.fulfill({ status: 422, json: { detail: 'Cannot read campaign folder' } }),
+    );
+    await refresh.click();
+    await expect(page.getByRole('alert')).toContainText('Cannot read campaign folder');
+    await page.getByRole('button', { name: /^Changed 0 npc/ }).click();
+    await expect(
+      reader.getByRole('heading', { name: 'Changed 0', exact: true }).first(),
+    ).toBeVisible();
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('C6 Markdown type changes require confirmation before clearing an active Scene', async ({
+  page,
+  request,
+}) => {
+  const f = await fixture(request);
+  try {
+    const base = `/api/campaigns/${f.campaign.id}`;
+    const endpoint = base + '/sessions/' + f.sessions[0].id;
+    const file = join(f.root, 'card-0.md');
+    const original = card('Harbour');
+    await writeFile(file, original.replace('type: npc', 'type: scene'));
+    await request.post(base + '/sources/refresh');
+    await page.goto(`${f.url}&session=${f.sessions[0].id}`);
+    const reader = page.getByRole('article', { name: 'Selected Library document' });
+    await page.getByRole('button', { name: /Harbour scene/ }).click();
+    await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
+    const session = await (await request.get(endpoint)).json();
+    const layout = async () => (await request.get(endpoint + '/workspace')).json();
+    const scene = session.items[0].id;
+    const activated = await request.post(endpoint + '/workspace/scene', {
+      data: {
+        revision: (await layout()).revision,
+        preparationRevision: session.revision,
+        scene,
+        movements: [],
+      },
+    });
+    expect(activated.ok()).toBe(true);
+    await writeFile(file, original);
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
+    await reader.getByRole('button', { name: 'Review changes' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Review Markdown changes' });
+    const update = dialog.getByRole('button', { name: 'Update from Markdown' });
+    page.once('dialog', (d) => d.dismiss());
+    await update.click();
+    await expect(update).toBeEnabled();
+    expect((await layout()).activeSceneItemId).toBe(scene);
+    page.once('dialog', async (d) => {
+      expect(d.message()).toContain('First destination');
+      expect(d.message()).toContain('active Scene');
+      await d.accept();
+    });
+    await update.click();
+    await expect(page.getByText('Card updated from Markdown.')).toBeVisible();
+    expect((await layout()).sessionCards).toEqual([scene]);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

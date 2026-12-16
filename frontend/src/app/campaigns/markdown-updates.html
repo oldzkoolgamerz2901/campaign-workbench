@@ -1,0 +1,139 @@
+<button
+  matButton="outlined"
+  [disabled]="
+    !library.campaign() ||
+    library.loading() ||
+    library.sourceBusy() ||
+    library.assemblyRunning() ||
+    library.adding()
+  "
+  (click)="open()"
+>
+  Review changes
+</button>
+<dialog #dialog aria-labelledby="updates-title" (cancel)="busy() ? $event.preventDefault() : dialog.close()">
+  <header>
+    <h2 id="updates-title">
+      {{
+        phase() === 'browse'
+          ? 'Review changes'
+          : phase() === 'confirm'
+            ? 'Confirm Markdown updates'
+            : 'Update results'
+      }}
+    </h2>
+    @if (phase() === 'browse') {
+      <div class="prompt">
+        <button matButton [attr.aria-pressed]="!issues()" (click)="issues.set(false)">
+          Markdown changes ({{ changes().length }})
+        </button>
+        <button matButton [attr.aria-pressed]="issues()" (click)="issues.set(true)">
+          Issues ({{ problems().length }})
+        </button>
+        <input
+          type="search"
+          aria-label="Search Markdown changes"
+          placeholder="Search title, path or status"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+        />
+      </div>
+      <button matButton [disabled]="busy()" (click)="selectVisible()">
+        Select all safe updates
+      </button>
+      <button matButton [disabled]="busy() || !selected().length" (click)="selected.set([])">
+        Clear selection
+      </button>
+      <small>Only matching safe updates are added. Selections persist across searches.</small>
+    } @else if (phase() === 'confirm') {
+      <p>
+        {{ selected().length }} selected · Used in {{ sessions() }}
+        {{ sessions() === 1 ? 'session' : 'sessions' }}
+      </p>
+      <p>
+        Replace Markdown fields, including removals. Linked sessions follow the saved cards.
+        Artwork, Details images, stats and shared copies stay unchanged.
+      </p>
+    } @else {
+      <p>{{ succeeded() }} updated · {{ results().length - succeeded() }} unresolved</p>
+    }
+  </header>
+  <div class="body">
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+    }
+    @if (busy()) {
+      <p role="status">Working…</p>
+    }
+    @switch (phase()) {
+      @case ('browse') {
+        @for (entry of visible(); track entry.key) {
+          <div class="change">
+            @if (safe(entry)) {
+              <input
+                type="checkbox"
+                [attr.aria-label]="'Select ' + entry.title"
+                [checked]="ids().has(entry.draft!)"
+                (change)="toggle(entry)"
+                [disabled]="busy()"
+              />
+            }
+            <div>
+              <strong>{{ entry.title }}</strong>
+              @for (file of entry.sources; track file.path) {
+                <small>{{ file.path }}</small>
+              }
+              <span>{{ status(entry) }}</span>
+              @if (status(entry) === 'Markdown changed' && !safe(entry)) {
+                · Review individually
+              }
+              @for (problem of entry.conflicts; track $index) {
+                <small>{{ problem }}</small>
+              }
+              @if (issues()) {
+                @for (issue of entry.classification?.issues; track $index) {
+                  <small>{{ issue.message }}</small>
+                }
+              }
+            </div>
+            <button matButton [disabled]="busy()" (click)="inspect(entry)">Open card</button>
+          </div>
+        } @empty {
+          @if (!busy() && !error()) {
+            <p>No matching documents.</p>
+          }
+        }
+      }
+      @case ('confirm') {
+        @for (row of selected(); track row.pin.draft) {
+          <p>
+            {{ row.title }} <small>{{ row.pin.path }}</small>
+          </p>
+        }
+      }
+      @case ('results') {
+        @for (row of results(); track row.pin.draft) {
+          <p>
+            <strong>{{ row.title }}</strong> · {{ row.problem || 'Updated' }}
+            <small>{{ row.pin.path }}</small>
+          </p>
+        }
+      }
+    }
+  </div>
+  <footer>
+    <button matButton [disabled]="busy()" (click)="dialog.close()">
+      {{ phase() === 'results' ? 'Done' : 'Cancel' }}
+    </button>
+    @if (phase() === 'browse') {
+      <button matButton="filled" [disabled]="busy() || !selected().length" (click)="confirm()">
+        Review selected ({{ selected().length }})
+      </button>
+    } @else if (phase() === 'confirm') {
+      <button matButton [disabled]="busy()" (click)="phase.set('browse')">Back</button>
+      <button matButton="filled" [disabled]="busy()" (click)="apply()">
+        Update selected cards
+      </button>
+    }
+  </footer>
+</dialog>

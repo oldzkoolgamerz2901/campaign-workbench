@@ -59,7 +59,7 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
       name,
     );
     await expect(page.getByLabel('Campaign', { exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await expect(
       page.getByRole('button', { name: new RegExp('^' + 'source.md'.replaceAll('.', '[.]')) }),
     ).toBeVisible();
@@ -99,7 +99,7 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
       .click();
     await expect(page.locator('.document-reader')).toContainText('First needle');
     await manageCampaign();
-    await page.getByRole('button', { name: 'Refresh library', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
 
     await page.getByRole('button', { name: 'Close campaign management', exact: true }).click();
     await page
@@ -111,7 +111,7 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
     await page.getByLabel('Exclude patterns').fill('**/AGENTS.md\nsource.md');
     await page.getByRole('button', { name: 'Save source rules' }).click();
 
-    await page.getByRole('button', { name: 'Refresh library', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await page.getByRole('button', { name: 'Close rules' }).click();
     if (!(await page.getByLabel('Display name').isVisible()))
       await page.getByText('Register a campaign', { exact: true }).click();
@@ -122,7 +122,7 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
       name + ' Other',
     );
     await expect(page.getByLabel('Campaign', { exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await expect(
       page.getByRole('button', {
         name: new RegExp('^' + 'different/else.md'.replaceAll('.', '[.]')),

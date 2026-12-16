@@ -61,24 +61,24 @@ class CardBackIntegrationTest : StringSpec({
         preview.preview.classification.metadata!!.backText shouldBe back
         preview.preview.classification.metadata!!.quote shouldBe "Keep watch.\nAlways."
         var first = preparation.create(campaign, CreateSession("First", "")).getOrNull()!!
-        first = preparation.addDraft(campaign, first.id, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
+        first = preparation.addHistoricalDraft(context!!, campaign, first.id, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
         var second = preparation.create(campaign, CreateSession("Second", "")).getOrNull()!!
-        second = preparation.addDraft(campaign, second.id, AddDraft(second.revision, d.id, d.revision)).getOrNull()!!
+        second = preparation.addHistoricalDraft(context!!, campaign, second.id, AddDraft(second.revision, d.id, d.revision)).getOrNull()!!
         first.items.single().capturedSource!!.classification.metadata!!.backText shouldBe back
         first.items.single().capturedSource!!.classification.metadata!!.quote shouldBe d.fields.quote
         d = writing.save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(backText = "Too much text\n".repeat(40)))).getOrNull()!!
         writing.preview(campaign, d.id, d.fields).getOrNull()!!.layout!!.back.overflow shouldBe true
         c.getBean(CardLibraryService::class.java).list(campaign, "", workbench.sources.api.SourceFilter()).getOrNull()!!.entries.single { it.draft == d.id }.ready shouldBe true
         val originalItem = first.items.single().id
-        first = preparation.replaceDraft(campaign, first.id, originalItem, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
+        first = preparation.replaceHistoricalDraft(context!!, campaign, first.id, originalItem, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
         first.items.single().id shouldBe originalItem
         first.items.single().capturedSource!!.classification.metadata!!.backText shouldBe d.fields.backText
         // CFP-R1.1 / CFP-R2.3: quote fit gates use complete content regardless of viewer state.
         val originalBack = d.fields.backText
         d = writing.save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(backText = "Fits.", quote = "Long quote ".repeat(80)))).getOrNull()!!
         writing.preview(campaign, d.id, d.fields).getOrNull()!!.layout!!.front.issues.single().field shouldBe "quote"
-        preparation.addDraft(campaign, second.id, AddDraft(second.revision, d.id, d.revision)).leftOrNull()!!.code shouldBe "writing.card-does-not-fit"
-        preparation.replaceDraft(campaign, first.id, first.items.single().id, AddDraft(first.revision, d.id, d.revision)).leftOrNull()!!.code shouldBe "writing.card-does-not-fit"
+        preparation.addHistoricalDraft(context!!, campaign, second.id, AddDraft(second.revision, d.id, d.revision)).leftOrNull()!!.code shouldBe "writing.card-does-not-fit"
+        preparation.replaceHistoricalDraft(context!!, campaign, first.id, first.items.single().id, AddDraft(first.revision, d.id, d.revision)).leftOrNull()!!.code shouldBe "writing.card-does-not-fit"
         preparation.open(campaign, first.id).getOrNull() shouldBe first
         preparation.open(campaign, second.id).getOrNull() shouldBe second
         d = writing.save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(backText = originalBack, quote = "Keep watch."))).getOrNull()!!
@@ -88,7 +88,7 @@ class CardBackIntegrationTest : StringSpec({
         exports.create(campaign, d.id, CreateExport(d.revision, null, inspection.fingerprint, true)).isRight() shouldBe true
         d = writing.save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(backText = "A revised secret.", quote = "A revised quote."))).getOrNull()!!
         val itemId = first.items.single().id
-        first = preparation.replaceDraft(campaign, first.id, itemId, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
+        first = preparation.replaceHistoricalDraft(context!!, campaign, first.id, itemId, AddDraft(first.revision, d.id, d.revision)).getOrNull()!!
         first.items.single().id shouldBe itemId
         first.items.single().capturedSource!!.classification.metadata!!.quote shouldBe "A revised quote."
         second.items.single().capturedSource!!.classification.metadata!!.quote shouldBe "Keep watch.\nAlways."
@@ -96,7 +96,8 @@ class CardBackIntegrationTest : StringSpec({
         preparation.open(campaign, second.id).getOrNull() shouldBe second
         val codec = c.getBean(SessionArchiveReader::class.java)
         val archive = preparation.export(campaign, ExportSessions(listOf(first.id, second.id))).getOrNull()!!
-        archive.version shouldBe 14
+        archive.version shouldBe 15
+        archive.sessions.last().items.single().capturedSource!!.classification.metadata!!.quote shouldBe "A revised quote."
         codec.read(codec.write(archive)).getOrNull() shouldBe archive
         archive.sessions.first().items.single().capturedSource!!.classification.metadata!!.quote shouldBe "A revised quote."
         val imported = preparation.import(campaign, archive).getOrNull()!!
@@ -251,8 +252,10 @@ class CardBackIntegrationTest : StringSpec({
         val encoded = authoring.encode(AuthoredDocument(d.card, d.title, d.type, d.status, d.tags, d.summary, d.body, interpretation = 1))
         val snapshot = draftData(d)
         c.getBean(DraftStore::class.java).put(d)
-        c.getBean(ApprovedRevisionStore::class.java).put(ApprovedDraft(snapshot, encoded.markdown, contentHash(encoded.markdown), encoded.preview, null, emptyList()))
-        c.getBean(SessionDrafts::class.java).retain(campaign, d.id, d.revision).leftOrNull()!!.code shouldBe "writing.card-does-not-fit"
+        HistoricalApprovals(c).put(ApprovedDraft(snapshot, encoded.markdown, contentHash(encoded.markdown), encoded.preview, null, emptyList()))
+        val entry = c.getBean(CardLibraries::class.java).list(campaign).getOrNull()!!.entries.single()
+        entry.ready shouldBe false
+        entry.fitIssues.isNotEmpty() shouldBe true
         c.getBean(ApprovedRevisionStore::class.java).get(campaign, d.id, d.revision)!!.snapshot shouldBe snapshot
     }
 })

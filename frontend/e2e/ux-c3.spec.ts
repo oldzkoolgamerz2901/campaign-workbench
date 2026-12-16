@@ -13,7 +13,7 @@ async function compact(page: Page, scope: Locator) {
   await expect(scope.getByRole('button', { name: 'Include drafts', exact: true })).toHaveCount(0);
   await expect(scope.getByLabel('Library type', { exact: true })).toHaveValue('');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const input = await scope.locator('input[type=search]').boundingBox();
+  const input = await scope.locator('library-filters input[type=search]').boundingBox();
   const type = await scope.getByLabel('Library type', { exact: true }).boundingBox();
   if (page.viewportSize()!.width >= 1280) {
     expect(Math.abs(input!.y - type!.y)).toBeLessThan(2);
@@ -111,8 +111,8 @@ test('inclusive search and type reset preserve safety across Library, Write and 
     ).toBeDisabled();
     await shelf.getByRole('button', { name: /^Source captain npc/ }).click();
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Reload catalogue', exact: true }).click();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await expect(shelf.locator('.catalogue-row')).toHaveCount(7);
     await expect(shelf.locator('.catalogue-row').filter({ hasText: 'Source captain' })).toHaveCount(
       1,

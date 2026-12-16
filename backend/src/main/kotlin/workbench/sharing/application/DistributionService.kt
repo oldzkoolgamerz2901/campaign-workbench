@@ -5,6 +5,7 @@ import workbench.campaigns.api.Campaigns
 import workbench.platform.api.*
 import workbench.preparation.api.*
 import workbench.sharing.api.*
+import workbench.sharing.domain.BackDisclosure
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
@@ -28,11 +29,15 @@ class DistributionService(private val campaigns: Campaigns, private val prepared
         val previous = cards.operation(campaign, request.operation)
         if (previous != null) {
             ensure(previous.first == request) { Failure.Conflict("sharing.operation", "This operation was already used with different parameters.") }
-            ensureNotNull(cards.retained(campaign, previous.second)?.card) { missing() }
+            val card = ensureNotNull(previous.second) { missing() }
+            ensureNotNull(cards.retained(campaign, card)?.card) { missing() }
         } else {
             request.recipient?.let { ensureNotNull(players.player(campaign, it)) { missing() } }
             val source = prepared.card(campaign, request.session, request.item).bind()
             ensure(fingerprint(source) == request.fingerprint) { changed() }
+            ensure(BackDisclosure.initial(request.revealBack, request.revealStats, source.visible.stats != null) != null) {
+                Failure.Invalid("sharing.disclosure", "Revealing stats requires a revealed back and a card with stats.")
+            }
             ensure(request.recipient==null || (request.pile==null && request.newPile==null)) { invalidDestination() }
             ensure(request.pile==null || request.newPile==null) { invalidDestination() }
             request.pile?.let { id -> ensure(piles.piles(campaign,null).any { it.id==id }) { invalidDestination() } }

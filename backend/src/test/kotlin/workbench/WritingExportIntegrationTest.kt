@@ -42,7 +42,7 @@ class WritingExportIntegrationTest : StringSpec({
         var writing = context!!.getBean(WritingService::class.java)
         val fork = exports.fork(campaign, ForkDraft(capture, "npcs/mira.md")).getOrNull()!!
         fork.fields.body shouldBe body
-        fork.fields.status shouldBe "draft"
+        fork.fields.status shouldBe "current"
         (fork.card != originalCard && fork.id != fork.card) shouldBe true
         fork.origin!!.raw shouldBe raw
         fork.origin!!.card shouldBe originalCard

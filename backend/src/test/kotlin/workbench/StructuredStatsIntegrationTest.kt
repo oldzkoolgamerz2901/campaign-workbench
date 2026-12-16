@@ -38,7 +38,7 @@ class StructuredStatsIntegrationTest : StringSpec({
     }
     fun freeze(d: DraftData): SessionData {
         val s = preparation().create(d.campaign, CreateSession("Frozen", "")).getOrNull()!!
-        return preparation().addDraft(d.campaign, s.id, AddDraft(s.revision, d.id, d.revision)).getOrNull()!!
+        return preparation().addHistoricalDraft(context!!, d.campaign, s.id, AddDraft(s.revision, d.id, d.revision)).getOrNull()!!
     }
     beforeSpec { db.start(); context = start() }
     afterSpec { context?.close(); db.stop(); root.toFile().deleteRecursively() }
@@ -46,7 +46,7 @@ class StructuredStatsIntegrationTest : StringSpec({
     "WSD-R9 CD5 stats save atomically with text, reject stale and invalid edits, preserve retained revisions and restart" {
         val d = fresh()
         writing().open(d.campaign, d.id).getOrNull()!!.fields.stats shouldBe stats
-        val approved = context!!.getBean(SessionDrafts::class.java).retain(d.campaign, d.id, d.revision).getOrNull()!!
+        val approved = HistoricalApprovals(context!!).retain(d.campaign, d.id, d.revision).getOrNull()!!
         approved.snapshot.fields.stats shouldBe stats
         writing().save(d.campaign, d.id, SaveDraft(d.revision - 1, d.fields.copy(stats = null))).isLeft() shouldBe true
         writing().save(d.campaign, d.id, SaveDraft(d.revision, d.fields.copy(stats = stats.copy(abilities = mapOf("LUCK" to DraftAbility()))))).isLeft() shouldBe true
@@ -72,7 +72,7 @@ class StructuredStatsIntegrationTest : StringSpec({
         val req = DistributeCard(UUID.randomUUID(), s.id, item.id, review.fingerprint, SharingMode.INVENTORY, null)
         val card = distribution.distribute(d.campaign, req).getOrNull()!!
         val changed = writing().save(d.campaign, d.id, SaveDraft(d.revision, d.fields.copy(stats = stats.copy(ac = "20")))).getOrNull()!!
-        s = preparation().replaceDraft(d.campaign, s.id, item.id, AddDraft(s.revision, changed.id, changed.revision)).getOrNull()!!
+        s = preparation().replaceHistoricalDraft(context!!, d.campaign, s.id, item.id, AddDraft(s.revision, changed.id, changed.revision)).getOrNull()!!
         s.items.single().stats!!.ac shouldBe "20"
         distribution.distribute(d.campaign, req.copy(operation = UUID.randomUUID())).isLeft() shouldBe true
         distribution.distribute(d.campaign, req).getOrNull()!!.id shouldBe card.id
@@ -83,7 +83,11 @@ class StructuredStatsIntegrationTest : StringSpec({
         val reader = context!!.getBean(PlayerCards::class.java)
         reader.collections(d.campaign, device.credential).getOrNull()!!.group.cards.single().visible.stats shouldBe null
         reader.layout(d.campaign, device.credential, card.id).getOrNull()!!.back.lines.none { it.field.startsWith("stats.") } shouldBe true
-        context!!.getBean(CardLifecycleService::class.java).revealBack(d.campaign, card.id).getOrNull()!!.id shouldBe card.id
+        val lifecycle = context!!.getBean(CardLifecycleService::class.java)
+        lifecycle.revealBack(d.campaign, card.id).getOrNull()!!.id shouldBe card.id
+        reader.collections(d.campaign, device.credential).getOrNull()!!.group.cards.single().visible.stats shouldBe null
+        reader.layout(d.campaign, device.credential, card.id).getOrNull()!!.back.lines.none { it.field.startsWith("stats.") } shouldBe true
+        lifecycle.revealStats(d.campaign, card.id).getOrNull()!!.id shouldBe card.id
         reader.collections(d.campaign, device.credential).getOrNull()!!.group.cards.single().visible.stats!!.ac shouldBe "17"
         preparation().save(d.campaign, s.id, SaveSession(s.revision, s.title, s.objective, s.notes, emptyList())).isRight() shouldBe true
         writing().delete(changed.campaign, changed.id, changed.revision).isRight() shouldBe true

@@ -97,6 +97,9 @@
                     ><button matButton type="button" [disabled]="busy()" (click)="manage(player)">
                       Manage devices
                     </button>
+                    <button matButton type="button" class="error" [disabled]="busy()" (click)="openDelete(player)">
+                      Delete player
+                    </button>
                   </div>
                 </details>
               </div>
@@ -210,6 +213,23 @@
   }
 </main>
 <dialog
+  #deleteDialog
+  aria-labelledby="delete-player-title"
+  aria-describedby="delete-player-warning"
+  (cancel)="busy() && $event.preventDefault()"
+  (close)="deleting.set(null); dialogClosed()"
+>
+  <h2 id="delete-player-title">Delete player?</h2>
+  <p id="delete-player-warning">
+    Permanently delete <strong>{{ deleting()?.displayName }}</strong> and all their cards and piles,
+    including cards in recovery? Their paired devices will lose access. This cannot be undone.
+  </p>
+  <div class="dialog-actions">
+    <button matButton type="button" autofocus [disabled]="busy()" (click)="deleteDialog.close()">Cancel</button>
+    <button matButton type="button" class="error" [disabled]="busy()" (click)="deletePlayer()">Delete player</button>
+  </div>
+</dialog>
+<dialog
   #nameDialog
   (close)="dialogClosed()"
   aria-labelledby="player-name-title"
@@ -316,21 +336,38 @@
           [summary]="p.visible.summary"
           [quote]="p.visible.quote ?? ''"
           [tags]="p.visible.tags"
-          [backText]="p.visible.backText" [stats]="p.visible.stats ?? null"
-          [backRevealed]="deliveryReveal()"
+          [backText]="p.visible.backText"
+          [stats]="deliveryVisibility() === 'stats' ? p.visible.stats ?? null : null"
+          [backRevealed]="deliveryVisibility() !== 'front'"
           [artwork]="previewArtwork()"
           [detailsImage]="previewDetailsImage()"
           [context]="p.fingerprint"
           [documentAvailable]="false"
         />
         <div class="delivery-controls">
-          <label>
-            <input type="checkbox" aria-label="Reveal back immediately"
-              [disabled]="deliveryBusy() || uncertain()"
-              [ngModel]="deliveryReveal()" (ngModelChange)="deliveryReveal.set($event)" />
-            Reveal back immediately
-          </label>
-          <p>{{ deliveryReveal() ? 'Back information will be shared.' : 'Back information stays hidden until you reveal it.' }}</p>
+          @if (p.visible.stats) {
+            <fieldset class="visibility" [disabled]="deliveryBusy() || uncertain()">
+              <legend>Player visibility</legend>
+              @for (choice of visibilityChoices; track choice.value) {
+                <label>
+                  <input type="radio" name="visibility" [value]="choice.value"
+                    [checked]="deliveryVisibility() === choice.value"
+                    (change)="deliveryVisibility.set(choice.value)" />
+                  {{ choice.label }}
+                </label>
+              }
+            </fieldset>
+            <p class="muted">You can reveal more later. Reveals are permanent.</p>
+          } @else {
+            <label>
+              <input type="checkbox" aria-label="Reveal back immediately"
+                [disabled]="deliveryBusy() || uncertain()"
+                [checked]="deliveryVisibility() === 'back'"
+                (change)="deliveryVisibility.set($any($event.target).checked ? 'back' : 'front')" />
+              Reveal back immediately
+            </label>
+            <p>{{ deliveryVisibility() === 'back' ? 'Back information will be shared.' : 'Back information stays hidden until you reveal it.' }}</p>
+          }
           <label
             >Recipient
             <select
@@ -456,6 +493,9 @@
     <p>Move this inventory instance to the chosen destination.</p>
   } @else if (lifecycleAction() === 'Reveal back') {
     <p>Permanently reveal this frozen back to its current and future recipients.</p>
+    @if (lifecycleCard()?.visible?.stats) { <p>Stats will stay hidden.</p> }
+  } @else if (lifecycleAction() === 'Reveal stats') {
+    <p>Permanently reveal all stats on this card to its current and future recipients.</p>
   } @else {
     <p>Remove this card from its collection? It can be restored through Removed cards.</p>
   }
@@ -470,7 +510,12 @@
     "
     (click)="confirmCardCommand()"
   >
-    {{ lifecycleAction() === 'Transfer' ? 'Transfer now' : lifecycleAction() === 'Reveal back' ? 'Reveal back now' : 'Confirm removal' }}
+    @switch (lifecycleAction()) {
+      @case ('Transfer') { Transfer now }
+      @case ('Reveal back') { Reveal back now }
+      @case ('Reveal stats') { Reveal stats now }
+      @default { Confirm removal }
+    }
   </button>
   <button matButton type="button" (click)="lifecycleDialog.close()">Cancel</button>
 </dialog>
@@ -486,6 +531,7 @@
         {{ entry.card.mode === 'INVENTORY' ? 'Inventory' : 'Handout' }} ·
         {{ entry.state === 'DISCARDED' ? 'Discarded' : 'Withdrawn' }} ·
         {{ recipientName(entry.recipient) }}
+        @if (entry.card.visible.stats) { · {{ playerVisibility(entry.card) }} }
       </p>
       <button
         matButton

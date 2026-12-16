@@ -234,6 +234,7 @@
     @if (reading() && state.play.notice()) {
       <p role="status">{{ state.play.notice() }}</p>
     }
+    @if (state.contentError()) { <div role="status">{{ state.contentError() }}</div> }
     @if (state.error()) {
       <div role="alert" class="error">{{ state.error() }}</div>
     }
@@ -283,7 +284,7 @@
     [class.notes-hidden]="!notesOpen() || !state.current()"
     [hidden]="!campaignReady() || !library.selected()"
   >
-    @if (reading() && state.current(); as session) {
+    @if (reading() && state.display(); as session) {
       @if (state.play.current()) {
         <play-tabletop
           [campaign]="session.campaign"
@@ -304,7 +305,7 @@
       class="contents"
       [hidden]="reading() || !contentsOpen() || !state.current()"
       [expanded]="contentsOpen()"
-      [items]="state.current()?.items ?? []"
+      [items]="state.display()?.items ?? []"
       [selected]="state.selectedItem()"
       [sessionId]="state.current()?.id ?? null"
       [reading]="reading()"
@@ -346,6 +347,16 @@
       >
         @if (item(); as prepared) {
           @if (!reading()) {
+            @if (prepared.candidate; as match) {
+              <details>
+                <summary>Independent copy · Review Library match</summary>
+                <p>{{ match.title }} · {{ match.path }}</p>
+                <p>Linking follows saved edits. Deleting the Library card removes this item and its notes.</p>
+                <button matButton [disabled]="busy()" (click)="state.linkItem(prepared.id, match)">
+                  Link to Library card
+                </button>
+              </details>
+            }
             @if (inspectedScene()) {
               <button matButton (click)="backToScene()">Back to scene</button>
             }
@@ -368,7 +379,7 @@
               }
             </nav>
             <preparation-planning
-              [session]="state.current()!"
+              [session]="state.display()!"
               [item]="prepared"
               [planning]="planning()"
               [disabled]="busy()"
@@ -376,6 +387,12 @@
             />
           }
 
+          @if (prepared.contentWarning) {
+            <p role="status">{{ prepared.contentWarning }}</p>
+            @if (prepared.capturedSource?.classification?.metadata?.quote; as quote) {
+              <blockquote>{{ quote }}</blockquote>
+            }
+          }
           @if (!sourceHasTitle()) {
             <h3>{{ prepared.title }}</h3>
           }
@@ -387,27 +404,35 @@
           }
           <details class="provenance">
             <summary>{{ prepared.provenance.path }}</summary>
-            @if (prepared.provenance.authored; as authored) {
-              <p>Authored draft {{ authored.draft }} · revision {{ authored.revision }}</p>
-              <p>Approved {{ authored.approvedAt }} · {{ authored.approval }}</p>
-              @if (authored.original) {
-                <details>
-                  <summary>Original source evidence · {{ authored.originalPath }}</summary>
-                  <p>
-                    Capture: {{ authored.originalCapture }} · SHA-256: {{ authored.originalHash }}
-                  </p>
-                  <pre>{{ authored.original }}</pre>
-                </details>
-              }
+            @if (prepared.workingDraft) {
+              <p>Current Library card · revision {{ prepared.workingRevision }}</p>
             } @else {
-              <p>Source capture: {{ prepared.provenance.capture }}</p>
+              @if (prepared.provenance.authored; as authored) {
+                <p>Saved card {{ authored.card }} · revision {{ authored.revision }}</p>
+                @if (authored.approval) {
+                  <p>Approved {{ authored.approvedAt }} · {{ authored.approval }}</p>
+                } @else {
+                  <p>Saved Library snapshot</p>
+                }
+                @if (authored.original) {
+                  <details>
+                    <summary>Original source evidence · {{ authored.originalPath }}</summary>
+                    <p>
+                      Capture: {{ authored.originalCapture }} · SHA-256: {{ authored.originalHash }}
+                    </p>
+                    <pre>{{ authored.original }}</pre>
+                  </details>
+                }
+              } @else {
+                <p>Source capture: {{ prepared.provenance.capture }}</p>
+              }
+              <p>Section: {{ prepared.provenance.section ?? 'Whole document' }}</p>
+              <p>Content SHA-256: {{ prepared.provenance.contentHash }}</p>
             }
-            <p>Section: {{ prepared.provenance.section ?? 'Whole document' }}</p>
-            <p>Content SHA-256: {{ prepared.provenance.contentHash }}</p>
             @if (prepared.capturedSource?.classification; as classification) {
               @if (classification.metadata; as metadata) {
                 <p>
-                  {{ metadata.type }} · {{ metadata.purpose }} · {{ metadata.status }} ·
+                  {{ metadata.type }} · {{ metadata.purpose }} ·
                   {{ metadata.tags?.join(' · ') }}
                 </p>
                 @if (metadata.summary; as summary) {
@@ -493,7 +518,7 @@
         [hidden]="!notesOpen() || !state.current() || (reading() && playPanel() !== 'notes')"
         aria-label="Working notes"
       >
-        @if (state.current(); as session) {
+        @if (state.display(); as session) {
           <ng-template #preparationNotes>
             <p class="eyebrow">
               {{ reading() ? 'PREPARATION REFERENCES · READ ONLY' : 'YOUR PREPARATION' }}

@@ -1,8 +1,7 @@
 <fieldset aria-label="Markdown export" [disabled]="state.deleting() || state.deleteFailed()">
   <h3>Markdown export</h3>
   <p>
-    Inspect the saved draft, then create a fixed export and download its Markdown. Downloads do not
-    approve or place the document in your campaign.
+    Inspect the saved card, then create a fixed export and download its Markdown. Place the downloaded file in your campaign manually.
   </p>
   <button matButton (click)="recheckSources.emit()">Reload captured index</button>
   <button
@@ -20,7 +19,7 @@
   }
   @if (state.inspection(); as report) {
     <p>
-      Saved revision {{ report.revision }} · Suggested placement: <strong>{{ report.path }}</strong>
+      Suggested placement: <strong>{{ report.path }}</strong>
     </p>
     @if (report.errors.length) {
       <strong>Resolve these errors before export:</strong>
@@ -79,7 +78,7 @@
   <ul>
     @for (artifact of state.artifacts(); track artifact.id) {
       <li>
-        Revision {{ artifact.revision }} · {{ artifact.createdAt }} · {{ artifact.path }}
+        {{ artifact.createdAt }} · {{ artifact.path }}
         <button matButton (click)="state.download(artifact.id, artifact.path)">
           Download again
         </button>
@@ -105,7 +104,7 @@
 
 @if (state.current()?.recovery; as recovery) {
   <details>
-    <summary>Recovered draft provenance</summary>
+    <summary>Recovered card provenance</summary>
     <p>Workspace {{ recovery.workspace }} · original campaign {{ recovery.campaign }}</p>
     <p>Draft {{ recovery.draft }} · card {{ recovery.card }} · revision {{ recovery.revision }}</p>
   </details>

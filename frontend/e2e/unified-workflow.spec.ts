@@ -83,7 +83,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Harbour keeper');
     const draftId = new URL(page.url()).searchParams.get('draft')!;
     await page.getByLabel('Markdown body').fill('# Keeper\nAuthored keeper revision one.');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await page
       .getByRole('navigation', { name: 'Supporting panel modes' })
       .getByRole('button', { name: 'Library', exact: true })
@@ -93,7 +93,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await references.getByRole('button', { name: 'Open full document', exact: false }).click();
     await expect(reader).toContainText('Original harbour research.');
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Return to Write', exact: true }).click();
     await expect(page.getByLabel('Markdown body')).toHaveValue(
       '# Keeper\nAuthored keeper revision one.',
@@ -101,7 +101,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await mode(page, 'Library');
     await page.getByRole('button', { name: 'Harbour keeper npc', exact: false }).click();
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     await reader.getByRole('button', { name: 'View in Prepare', exact: true }).click();
     await outline.getByRole('button', { name: 'Harbour arrival', exact: true }).click();
     await prepared.getByRole('button', { name: 'Scene planning', exact: true }).click();
@@ -135,7 +135,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await expect(reader).toContainText('Original harbour research.');
     expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(runtime);
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     frozen = await (await request.get(f.endpoint)).json();
     const afterAdd = await (await request.get(`${f.endpoint}/workspace`)).json();
     expect(afterAdd.pile1).toEqual(runtime.pile1);
@@ -147,12 +147,12 @@ test('research, author, prepare, plan, play and update preserve the same session
     await reader.getByRole('button', { name: 'Edit in Write', exact: true }).click();
     expect(new URL(page.url()).searchParams.get('draft')).toBe(draftId);
     await page.getByLabel('Markdown body').fill('# Keeper\nAuthored keeper revision two.');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await mode(page, 'Library');
     await page.getByRole('button', { name: 'Harbour keeper npc', exact: false }).click();
     await reader.getByRole('button', { name: 'View in Prepare', exact: true }).click();
-    await expect(prepared.getByText('Update available', { exact: true })).toBeVisible();
-    await prepared.getByRole('button', { name: 'Use latest version', exact: true }).click();
+    await expect(prepared.getByText('Update available', { exact: true })).toHaveCount(0);
+    await expect(prepared.getByRole('button', { name: 'Use latest version', exact: true })).toHaveCount(0);
     await expect(prepared).toContainText('Authored keeper revision two.');
     const updated = await (await request.get(f.endpoint)).json();
     expect(updated.items.map((i: { id: string }) => i.id)).toEqual(
@@ -281,7 +281,7 @@ test('Write editor, preview and Prepare reader/notes scroll independently with k
     const reader = page.getByRole('article', { name: 'Selected Library document' });
     await page.getByRole('button', { name: 'Harbour keeper npc', exact: false }).click();
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     await reader.getByRole('button', { name: 'View in Prepare', exact: true }).click();
     await page.getByLabel('Item Markdown notes').fill('Working notes.\n'.repeat(90));
     await expect(page.getByLabel('Session save status')).toHaveText('Saved');

@@ -2,8 +2,14 @@ package workbench.sharing.application
 
 import workbench.sharing.api.*
 
-/** The single content policy for every player response and player layout calculation. */
-internal fun SharedCardData.forPlayer(): SharedCardData = if (backRevealed) this else copy(
-    visible = SharedCardContent(title = visible.title, type = visible.type, quote = visible.quote))
+/** Filter before serialization and layout. Players receive no information about withheld stats. */
+internal fun SharedCardData.forPlayer(): SharedCardData = copy(
+    statsRevealed = null,
+    visible = when {
+        !backRevealed -> SharedCardContent(title = visible.title, type = visible.type, quote = visible.quote)
+        statsRevealed == true -> visible
+        else -> visible.copy(stats = null)
+    }
+)
 
 internal fun SharedCollection.forPlayer() = copy(cards = cards.map { it.forPlayer() })

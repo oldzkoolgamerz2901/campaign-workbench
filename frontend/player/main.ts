@@ -38,7 +38,7 @@ class PlayerCardTransport {
   stale = false;
   onFailure: (error: unknown) => void = () => {};
   private readonly layouts = new Map<string, CardLayout>();
-  private readonly disclosures = new Map<string, boolean>();
+  private readonly disclosures = new Map<string, 'front' | 'back' | 'stats'>();
   // Bounded session memory for local reading, never browser-persistent offline storage.
   private readonly images = new Map<string, Blob>();
   private accessible = new Set<string>();
@@ -54,8 +54,9 @@ class PlayerCardTransport {
   retain(cards: SharedCardData[]) {
     this.accessible = new Set(cards.map((card) => card.id));
     for (const card of cards) {
-      if (this.disclosures.get(card.id) !== card.backRevealed) this.layouts.delete(card.id);
-      this.disclosures.set(card.id, card.backRevealed);
+      const disclosure = !card.backRevealed ? 'front' : card.visible.stats ? 'stats' : 'back';
+      if (this.disclosures.get(card.id) !== disclosure) this.layouts.delete(card.id);
+      this.disclosures.set(card.id, disclosure);
     }
     for (const id of this.disclosures.keys()) if (!this.accessible.has(id)) this.disclosures.delete(id);
     for (const id of this.layouts.keys()) if (!this.accessible.has(id)) this.layouts.delete(id);

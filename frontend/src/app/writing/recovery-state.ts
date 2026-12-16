@@ -142,13 +142,13 @@ export class RecoveryState {
       if (epoch === this.epoch && selection === this.selection) {
         this.copied.set(copied);
         this.notice.set(
-          'New draft saved in the selected campaign. Session approval is still required.',
+          'New card saved in the selected campaign. Add it to a session from Library.',
         );
       }
     } catch {
       if (epoch === this.epoch)
         this.error.set(
-          'Copy failed or its result is uncertain. Check destination drafts before retrying; another copy creates a new draft.',
+          'Copy failed or its result is uncertain. Check destination cards before retrying. Each copy creates a new card.',
         );
     } finally {
       this.busy.set(false);

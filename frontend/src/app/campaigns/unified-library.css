@@ -158,3 +158,8 @@ summary {
     width: 100%;
   }
 }
+.catalogue-row .markdown-change {
+  color: var(--accent);
+  font-weight: 600;
+  margin-top: 0.25rem;
+}

@@ -15,7 +15,7 @@ class WritingExportService(private val campaigns: Campaigns, private val store: 
     private fun stale(message: String) = Failure.Conflict("writing.export-stale", message)
     private fun load(campaign: UUID, id: UUID): Either<Failure, Draft> = either {
         campaigns.configuration(campaign).bind()
-        ensureNotNull(store.get(campaign, id)) { Failure.NotFound("writing.not-found", "Draft not found in this campaign.") }
+        ensureNotNull(store.get(campaign, id)) { Failure.NotFound("writing.not-found", "Card not found in this campaign.") }
     }
     fun fork(campaign: UUID, request: ForkDraft): Either<Failure, DraftData> = tx.run { either {
         campaigns.configuration(campaign).bind()
@@ -26,20 +26,20 @@ class WritingExportService(private val campaigns: Campaigns, private val store: 
         ensure(decoded.retainedEnvelope.toByteArray(Charsets.UTF_8).size <= 65_536) { invalid("Retained front matter exceeds 64 KiB.") }
         val type = decoded.type.takeIf { it in authoring.catalog().types } ?: request.type
         ensure(type in authoring.catalog().types) { invalid("Choose a content type explicitly for unclassified source material.") }
-        ensure(store.list(campaign).size < 1000) { invalid("This campaign has reached the 1,000 draft limit.") }
+        ensure(store.list(campaign).size < 1000) { invalid("This campaign has reached the 1,000 card limit.") }
         val id = UUID.randomUUID()
         val origin = DraftOrigin(campaign, request.capture, request.path, decoded.card, selected.markdown,
             selected.documentHash, decoded.retainedEnvelope, decoded.issues, 3)
         val parent = request.path.substringBeforeLast('/', "").let { if (it.isEmpty()) "" else "$it/" }
         val name = request.path.substringAfterLast('/').substringBeforeLast('.')
-        val draft = Draft(id, campaign, UUID.randomUUID(), 0, if (decoded.legacy) selected.title else decoded.title, type!!, "draft", decoded.tags, decoded.summary, decoded.body, "$parent$name-draft-$id.md", origin, backText = decoded.backText, quote = decoded.quote, encoding = 3)
-        ensure(withinWorkingLimits(draftData(draft).fields)) { invalid("Source fields exceed working draft limits; resolve them before copying.") }
+        val draft = Draft(id, campaign, UUID.randomUUID(), 0, if (decoded.legacy) selected.title else decoded.title, type!!, decoded.status ?: "draft", decoded.tags, decoded.summary, decoded.body, "$parent$name-draft-$id.md", origin, backText = decoded.backText, quote = decoded.quote, encoding = 3)
+        ensure(withinWorkingLimits(draftData(draft).fields)) { invalid("Source fields exceed card limits; resolve them before copying.") }
         store.put(draft); draftData(draft)
     } }
 
     fun inspect(campaign: UUID, id: UUID, request: InspectExport): Either<Failure, ExportInspection> = tx.run { either {
         val draft = load(campaign, id).bind()
-        ensure(draft.revision == request.revision) { stale("Draft changed. Save/reload and inspect this revision again.") }
+        ensure(draft.revision == request.revision) { stale("The card changed. Reload and inspect it again.") }
         val resolved = library.resolveLinks(campaign, draft).bind()
         ensure(resolved.capture == request.capture) { stale("Library capture changed. Reload the source library and inspect again.") }
         report(draft, resolved)
@@ -51,13 +51,13 @@ class WritingExportService(private val campaigns: Campaigns, private val store: 
         val links = resolved.links
         val errors = encoded.errors + exportPathErrors(draft.path) +
             (if (encoded.markdown.toByteArray(Charsets.UTF_8).size > 3 * 1024 * 1024) listOf("Encoded Markdown exceeds 3 MiB.") else emptyList()) +
-            (if (exports.list(draft.campaign, draft.id).size >= 1000) listOf("This draft has reached the 1,000 artifact limit. Existing downloads remain available.") else emptyList())
+            (if (exports.list(draft.campaign, draft.id).size >= 1000) listOf("This card has reached the 1,000 artifact limit. Existing downloads remain available.") else emptyList())
         val warnings = mutableListOf<String>()
         if (draft.stats != null) warnings += "Markdown does not include structured stats. Use Writing recovery JSON or ZIP to preserve them."
         if (draft.detailsImage != null) warnings += "Markdown does not include the Details image. Use a portable Writing ZIP to preserve it."
         if (resolved.capture == null) warnings += "No captured campaign library is available; source references cannot be verified."
         if (draft.path in resolved.sourcePaths) warnings += "Suggested placement already contains a source file. Export does not replace it."
-        if (targets.any { it.id != draft.id && it.path == draft.path }) warnings += "Another draft shares the suggested placement."
+        if (targets.any { it.id != draft.id && it.path == draft.path }) warnings += "Another card shares the suggested placement."
         if (draft.origin != null && draft.origin.path.substringBeforeLast('/', "") != draft.path.substringBeforeLast('/', "") && links.any { it.kind !in setOf("local", "external") }) warnings += "Export directory differs from the original source directory. Relative links were checked against the new placement."
         warnings += encoded.preview.classification.issues.filter { it.severity != "error" }.map { it.message }
         warnings += links.mapNotNull { it.warning }
@@ -78,7 +78,7 @@ class WritingExportService(private val campaigns: Campaigns, private val store: 
         val previous = exports.list(campaign, id)
         val same = previous.firstOrNull { it.fingerprint == checked.fingerprint && it.revision == draft.revision && it.acknowledged == request.acknowledgeWarnings }
         if (same != null) return@either data(exports.get(campaign, id, same.id)!!)
-        ensure(previous.size < 1000) { invalid("This draft has reached the 1,000 artifact limit. Existing downloads remain available.") }
+        ensure(previous.size < 1000) { invalid("This card has reached the 1,000 artifact limit. Existing downloads remain available.") }
         val links = checked.links.map { FrozenExportLink(it.key, it.destination, it.kind, it.path, it.anchor, it.section, it.external, it.draft, it.revision, it.warning) }
         val artifact = ExportArtifact(UUID.randomUUID(), draft, Instant.now().toString(), checked.markdown, checked.hash, checked.capture, checked.fingerprint, checked.warnings, links, checked.targetRevisions, request.acknowledgeWarnings)
         exports.put(artifact); data(artifact)
@@ -89,7 +89,7 @@ class WritingExportService(private val campaigns: Campaigns, private val store: 
     } }
     fun artifact(campaign: UUID, id: UUID, artifact: UUID): Either<Failure, ExportArtifact> = tx.run { either {
         load(campaign, id).bind()
-        ensureNotNull(exports.get(campaign, id, artifact)) { Failure.NotFound("writing.export-not-found", "Export artifact not found in this campaign/draft.") }
+        ensureNotNull(exports.get(campaign, id, artifact)) { Failure.NotFound("writing.export-not-found", "Export artifact not found in this campaign card.") }
     } }
     private fun data(a: ExportArtifact) = ExportData(a.id, a.snapshot.id, a.createdAt,
         ExportInspection(a.snapshot.revision, a.capture, a.snapshot.path, a.markdown, a.hash, a.fingerprint, emptyList(), a.warnings,

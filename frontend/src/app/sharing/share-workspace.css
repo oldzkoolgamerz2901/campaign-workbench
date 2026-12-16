@@ -161,6 +161,10 @@ dialog::backdrop {
   padding: 0.8rem 0;
   overflow-wrap: anywhere;
 }
+#delete-player-warning {
+  max-width: 46ch;
+  overflow-wrap: anywhere;
+}
 .error {
   color: var(--mat-sys-error);
 }
@@ -238,6 +242,27 @@ dialog::backdrop {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+.delivery-controls .visibility {
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  min-width: 0;
+  margin: 0;
+}
+.visibility legend {
+  color: var(--accent);
+}
+.visibility label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+.visibility input[type='radio'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
 }
 .delivery-footer {
   flex: none;

@@ -242,6 +242,9 @@ dialog select {
 .pile-rename input {
   width: 100%;
 }
+.runtime-pile {
+  align-self: stretch;
+}
 .pile-display {
   position: relative;
   isolation: isolate;

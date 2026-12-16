@@ -27,6 +27,12 @@ class SharingController(private val sharing: SharingService) {
     @PostMapping("/players", consumes = ["application/json"])
     fun add(@PathVariable campaign: UUID, @RequestBody request: AddCampaignPlayer) = sharing.add(campaign, request).response(noStore = true)
 
+    @Operation(operationId = "deleteCampaignPlayer")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = CampaignPlayers::class))])
+    @DeleteMapping("/players/{player}")
+    fun delete(@PathVariable campaign: UUID, @PathVariable player: UUID) =
+        sharing.delete(campaign, player).response(noStore = true)
+
     @Operation(operationId = "setCampaignPlayerActive")
     @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = CampaignPlayerData::class))])
     @PutMapping("/players/{player}/active", consumes = ["application/json"])

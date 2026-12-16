@@ -87,7 +87,7 @@ test('Source and Write readers follow effective Draft headings and preserve rese
 
     await page.goto(`/writing?campaign=${f.campaign.id}&draft=${f.origin.id}`);
     await page.getByRole('button', { name: 'Full document', exact: true }).click();
-    const preview = page.getByRole('region', { name: 'Draft preview', exact: true });
+    const preview = page.getByRole('region', { name: 'Card preview', exact: true });
     await preview.getByRole('link', { name: 'Associated heading', exact: true }).click();
     await expect(page).toHaveURL(/\/library\?/);
     await expect(reader.locator('[data-section]:has(h2:focus)')).toContainText(
@@ -196,7 +196,7 @@ test('a delayed Write link lookup cannot navigate after selecting a different Dr
   try {
     await page.goto(`/writing?campaign=${f.campaign.id}&draft=${f.origin.id}`);
     await page.getByRole('button', { name: 'Full document', exact: true }).click();
-    const preview = page.getByRole('region', { name: 'Draft preview', exact: true });
+    const preview = page.getByRole('region', { name: 'Card preview', exact: true });
     await expect(
       preview.getByRole('link', { name: 'Associated heading', exact: true }),
     ).toBeVisible();

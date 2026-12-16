@@ -20,7 +20,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
         folders.
       </p>
       <p>
-        Archives contain saved drafts, retained approved revisions, exports and source evidence.
+        Archives contain saved cards, retained approved revisions, exports and source evidence.
         Sessions and unsaved edits are excluded. Portable ZIP (or legacy JSON). Limit: 256 MiB,
         1,000 drafts, 10,000 retained records.
       </p>
@@ -75,12 +75,11 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
         <section aria-label="Recovered records">
           <h3>{{ index.workspace.name }}</h3>
           <p>
-            {{ index.workspace.drafts }} current drafts · {{ index.workspace.approved }} retained
+            {{ index.workspace.drafts }} current cards · {{ index.workspace.approved }} retained
             approved revisions · {{ index.workspace.exports }} exports
           </p>
           <p>
-            Historical approvals do not approve new session use. Session-specific approval records
-            belong to session archives.
+            Historical approvals are read-only. Add saved cards to sessions from Library.
           </p>
           <button (click)="state.reexport()" [disabled]="state.busy()">
             Download recovered archive
@@ -91,7 +90,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
               [ngModel]="state.kind()"
               (ngModelChange)="state.kind.set($event)"
             >
-              <option value="draft">Current drafts</option>
+              <option value="draft">Current cards</option>
               <option value="approved">Approved revisions</option>
               <option value="export">Export artifacts</option>
             </select></label
@@ -111,7 +110,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
             @for (r of state.records(); track r.key) {
               <li>
                 <button (click)="state.select(r.key)" [disabled]="state.busy()">
-                  {{ r.title || 'Untitled draft' }} · {{ r.type }} · revision {{ r.revision }}
+                  {{ r.title || 'Untitled card' }} · {{ r.type }} · revision {{ r.revision }}
                 </button>
               </li>
             } @empty {
@@ -123,7 +122,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
       @if (state.detail(); as d) {
         <article aria-label="Recovered document">
           <h3>
-            {{ d.snapshot.fields.title || 'Untitled draft' }} · revision {{ d.snapshot.revision }}
+            {{ d.snapshot.fields.title || 'Untitled card' }} · revision {{ d.snapshot.revision }}
           </h3>
           <p>
             Original campaign {{ d.snapshot.campaign }} · draft {{ d.snapshot.id }} · card
@@ -221,7 +220,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
             </button>
           }
           @if (state.copied(); as copied) {
-            <button (click)="openCopy(copied.campaign, copied.id)">Open copied draft</button>
+            <button (click)="openCopy(copied.campaign, copied.id)">Open copied card</button>
           }
         </article>
       }

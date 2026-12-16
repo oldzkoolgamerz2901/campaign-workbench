@@ -58,6 +58,270 @@ class SessionLibraryIntegrationTest : StringSpec({
     beforeSpec { database.start(); context = start() }
     afterSpec { context?.close(); database.stop(); root.toFile().deleteRecursively() }
 
+    "C6 guards Scene changes, rechecks effects and deletes only confirmed memberships" {
+        val (campaign, path) = fresh("c6")
+        val scene = UUID.randomUUID()
+        val npc = UUID.randomUUID()
+        Files.writeString(path.resolve("gate.md"), raw(scene, "Gate", "scene"))
+        Files.writeString(path.resolve("guide.md"), raw(npc, "Guide"))
+        sources().refresh(campaign).isRight() shouldBe true
+        var s = prep().create(campaign, CreateSession("First", "")).getOrNull()!!
+        for (card in listOf(scene, npc))
+            s = service().add(campaign, s.id, request(campaign, s, "card:$card")).getOrNull()!!.session
+        val (a, b) = s.items.map { it.id }
+        val d = writing().open(campaign, s.items.first().provenance.authored!!.draft).getOrNull()!!
+        val change = SaveDraft(d.revision, d.fields.copy(type = "npc"))
+        s = prep().association(campaign, s.id, a, b, ChangeSceneAssociation(s.revision, true)).getOrNull()!!
+        val review = writing().save(campaign, d.id, change).leftOrNull() as Failure.Conflict
+        review.message.contains("Gate → Guide") shouldBe true
+        val active = play().transition(campaign, s.id, TransitionScene(play().open(campaign, s.id).getOrNull()!!.revision, s.revision, a)).getOrNull()!!
+        play().move(campaign, s.id, MoveCard(active.revision, b, CardLocation.PILE_1)).isRight() shouldBe true
+        writing().save(campaign, d.id, change.copy(confirmation = review.confirmation)).leftOrNull()!!.code shouldBe "preparation.changed-impact"
+        val again = writing().save(campaign, d.id, change).leftOrNull() as Failure.Conflict
+        again.message.contains("active Scene") shouldBe true
+        prep().open(campaign, s.id).getOrNull() shouldBe s
+        val updated = writing().save(campaign, d.id, change.copy(confirmation = again.confirmation)).getOrNull()!!
+        val table = play().open(campaign, s.id).getOrNull()!!
+        table.activeSceneItemId shouldBe null
+        table.sessionCards shouldBe listOf(a)
+        table.pile1.items shouldBe listOf(b)
+        val after = prep().open(campaign, s.id).getOrNull()!!
+        after.sceneLinks.isEmpty() shouldBe true
+        prep().association(campaign, s.id, a, b, ChangeSceneAssociation(after.revision, true)).isLeft() shouldBe true
+        val first = writing().delete(campaign, d.id, updated.revision).leftOrNull() as Failure.Conflict
+        val other = prep().create(campaign, CreateSession("Second", "")).getOrNull()!!
+        prep().addHistoricalDraft(context!!, campaign, other.id, AddDraft(other.revision, d.id, updated.revision)).isRight() shouldBe true
+        writing().delete(campaign, d.id, updated.revision, first.confirmation).leftOrNull()!!.code shouldBe "preparation.changed-impact"
+        val both = writing().delete(campaign, d.id, updated.revision).leftOrNull() as Failure.Conflict
+        both.message.contains("Second") shouldBe true
+        writing().delete(campaign, d.id, updated.revision, both.confirmation).isRight() shouldBe true
+        prep().open(campaign, s.id).getOrNull()!!.items.map { it.id } shouldBe listOf(b)
+        prep().open(campaign, other.id).getOrNull()!!.items.isEmpty() shouldBe true
+        play().open(campaign, s.id).getOrNull()!!.pile1.items shouldBe listOf(b)
+    }
+
+    "C6 destructive import preserves baseline until reviewed and never runs in bulk" {
+        val (campaign, path) = fresh("c6-import")
+        val card = UUID.randomUUID()
+        val file = path.resolve("gate.md")
+        Files.writeString(file, raw(card, "Gate", "scene"))
+        sources().refresh(campaign).isRight() shouldBe true
+        val empty = prep().create(campaign, CreateSession("Gate session", "")).getOrNull()!!
+        val s = service().add(campaign, empty.id, request(campaign, empty)).getOrNull()!!.session
+        val item = s.items.single()
+        val active = play().transition(campaign, s.id, TransitionScene(play().open(campaign, s.id).getOrNull()!!.revision, s.revision, item.id)).getOrNull()!!
+        Files.writeString(file, raw(card, "Gate", "npc"))
+        val capture = sources().refresh(campaign).getOrNull()!!.capture!!
+        val entry = library().list(campaign).getOrNull()!!.entries.single()
+        val pin = MarkdownSelection(capture, "gate.md", card, entry.draft!!, entry.revision!!, "MARKDOWN_CHANGED")
+        val decision = MarkdownDecision(pin, MarkdownChoice.UPDATE)
+        library().updateMarkdown(campaign, MarkdownBatch(listOf(pin))).getOrNull()!!.outcomes.single().saved shouldBe null
+        val review = library().decideMarkdown(campaign, decision).leftOrNull() as Failure.Conflict
+        review.code shouldBe "preparation.confirm-change"
+        play().open(campaign, s.id).getOrNull() shouldBe active
+        library().reviewMarkdown(campaign, pin).isRight() shouldBe true
+        library().decideMarkdown(campaign, decision.copy(confirmation = review.confirmation)).getOrNull()!!.fields.type shouldBe "npc"
+        play().open(campaign, s.id).getOrNull()!!.activeSceneItemId shouldBe null
+        library().reviewMarkdown(campaign, pin).isLeft() shouldBe true
+    }
+
+    "C7 exports latest incomplete fields and both images without approving or changing the session" {
+        val (campaign, _) = fresh("c7-live")
+        val created = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        val first = writing().save(campaign, created.id, SaveDraft(0, created.fields.copy(title = "Before", path = "before.md"))).getOrNull()!!
+        val empty = prep().create(campaign, CreateSession("Current export", "")).getOrNull()!!
+        val s = prep().addHistoricalDraft(context!!, campaign, empty.id, AddDraft(empty.revision, first.id, first.revision)).getOrNull()!!
+        val image = writing().replaceImage(campaign, first.id, SaveDraft(first.revision,
+            first.fields.copy(title = "", path = "", body = "# Latest", quote = "At dawn", summary = "Independent",
+                backText = "Back", stats = DraftStats(hp = "17")), "replace"), ImageFixtures.png(15, 8).inputStream()).getOrNull()!!
+        val latest = writing().replaceImage(campaign, first.id, SaveDraft(image.revision, image.fields, detailsImageAction = "replace"),
+            ImageFixtures.png(8, 15).inputStream(), true).getOrNull()!!
+        val before = counts(campaign)
+        val service = context!!.getBean(PortableSessionService::class.java)
+        val request = ExportSessions(listOf(s.id))
+        service.manifest(campaign, request).isLeft() shouldBe true
+        val archive = service.manifest(campaign, request, true).getOrNull()!!
+        archive.version shouldBe 15
+        service.validate(archive.copy(version = 14), true).isLeft() shouldBe true
+        val zip = service.export(campaign, request).getOrNull()!!.use { it.input().use { source -> source.readBytes() } }
+        counts(campaign) shouldBe before
+        prep().open(campaign, s.id).getOrNull() shouldBe s
+        val (other, _) = fresh("c7-restore")
+        val restored = service.import(other, zip.inputStream()).getOrNull()!!.sessions.single()
+        val item = prep().open(other, restored.id).getOrNull()!!.items.single()
+        item.markdown shouldBe "# Latest"
+        item.title shouldBe "Untitled card"
+        item.stats!!.hp shouldBe "17"
+        item.image shouldBe latest.image
+        item.detailsImage shouldBe latest.detailsImage
+        item.provenance.authored!!.approval shouldBe null
+        val metadata = item.capturedSource!!.classification.metadata!!
+        metadata.title shouldBe ""
+        metadata.backText shouldBe "Back"
+        metadata.quote shouldBe "At dawn"
+        metadata.summary shouldBe "Independent"
+        service.export(other, ExportSessions(listOf(restored.id))).getOrNull()!!.close()
+    }
+
+    "C4 batches distinct references, resolves current links and separates saved, membership and Play revisions" {
+        val (campaign, path) = fresh("current-members")
+        val scene = UUID.randomUUID()
+        val npc = UUID.randomUUID()
+        Files.writeString(path.resolve("scene.md"), raw(scene, "Gate", "scene", "# Gate\n[Guide](guide.md#guide)"))
+        Files.writeString(path.resolve("guide.md"), raw(npc, "Guide", body = "# Guide\nOriginal"))
+        sources().refresh(campaign).isRight() shouldBe true
+        var s = prep().create(campaign, CreateSession("Current", "Objective")).getOrNull()!!
+        for (card in listOf(scene, npc)) {
+            s = service().add(campaign, s.id, request(campaign, s, "card:$card")).getOrNull()!!.session
+        }
+        val guide = writing().open(campaign, s.items.last().provenance.authored!!.draft).getOrNull()!!
+        s = prep().addHistoricalDraft(context!!, campaign, s.id, AddDraft(s.revision, guide.id, guide.revision)).getOrNull()!!
+        val ids = s.items.map { it.id }
+        s = prep().association(campaign, s.id, ids[0], ids[1], ChangeSceneAssociation(s.revision, true)).getOrNull()!!
+        val active = play().transition(campaign, s.id, TransitionScene(play().open(campaign, s.id).getOrNull()!!.revision, s.revision, ids[0])).getOrNull()!!
+        val arranged = play().move(campaign, s.id, MoveCard(active.revision, ids[1], CardLocation.PILE_1)).getOrNull()!!
+        val batches = mutableListOf<Set<UUID>>()
+        val counted = object : CardLibraries by library() {
+            override fun currentCards(campaign: UUID, cards: Set<UUID>) = library().currentCards(campaign, cards).also { batches.add(cards) }
+        }
+        val reader = SessionLibraryService(context!!.getBean(Campaigns::class.java), counted, prep(), context!!.getBean(Transactions::class.java))
+        val before = counts(campaign)
+        val edited = writing().replaceImage(campaign, guide.id, SaveDraft(guide.revision, guide.fields.copy(
+            quote = "At dawn", summary = "Meet here", backText = "Secret", stats = DraftStats(hp = "17"),
+            body = "# Guide\nNew body"), "replace"), ImageFixtures.png(12, 8).inputStream()).getOrNull()!!
+        val latest = writing().replaceImage(campaign, guide.id, SaveDraft(edited.revision, edited.fields, detailsImageAction = "replace"),
+            ImageFixtures.png(9, 7).inputStream(), true).getOrNull()!!
+        val current = reader.current(campaign, s.id).getOrNull()!!
+        current.documents.getValue(scene).links.single().target!!.startsWith("@${ids.last()}#") shouldBe true
+        val stamp = library().contentStamp(campaign).getOrNull()!!
+        batches shouldBe listOf(setOf(scene, npc))
+        current.members.map { it.id } shouldBe ids
+        current.members.map { it.card } shouldBe listOf(scene, npc, npc)
+        current.members.all { it.state == MemberContent.CURRENT && it.retained == null } shouldBe true
+        current.revision shouldBe s.revision
+        current.sceneLinks shouldBe s.sceneLinks
+        current.cards.size shouldBe 2
+        val card = current.cards.getValue(npc)
+        card.fields shouldBe latest.fields
+        card.fields.quote shouldBe "At dawn"
+        card.image shouldBe latest.image
+        card.detailsImage shouldBe latest.detailsImage
+        card.revision shouldBe latest.revision
+        current.cards.getValue(scene).links.single().revision shouldBe latest.revision
+        counts(campaign) shouldBe before
+        prep().open(campaign, s.id).getOrNull()!!.revision shouldBe s.revision
+        play().open(campaign, s.id).getOrNull() shouldBe arranged
+        val notes = prep().save(campaign, s.id, SaveSession(s.revision, s.title, s.objective, "Notes",
+            ids.reversed().map { ItemNotes(it, "Keep $it") })).getOrNull()!!
+        val reordered = reader.current(campaign, s.id).getOrNull()!!
+        reordered.members.map { it.id } shouldBe ids.reversed()
+        reordered.members.map { it.notes } shouldBe notes.items.map { it.notes }
+        reordered.revision shouldBe s.revision + 1
+        reordered.cards shouldBe current.cards
+        val incomplete = writing().save(campaign, guide.id, SaveDraft(latest.revision,
+            latest.fields.copy(title = "", path = "", body = "# Incomplete"))).getOrNull()!!
+        (library().contentStamp(campaign).getOrNull() != stamp) shouldBe true
+        val incompleteSession = reader.current(campaign, s.id).getOrNull()!!
+        incompleteSession.cards.getValue(npc).fields shouldBe incomplete.fields
+        incompleteSession.cards.getValue(npc).ready shouldBe false
+        incompleteSession.cards.getValue(npc).issues.isNotEmpty() shouldBe true
+        incompleteSession.members shouldBe reordered.members
+        incompleteSession.revision shouldBe notes.revision
+    }
+
+    "C4 reads explicit Markdown imports across sessions without acknowledging pending changes or copying content" {
+        val (campaign, path) = fresh("session-import")
+        val card = UUID.randomUUID()
+        val file = path.resolve("card.md")
+        Files.writeString(file, raw(card))
+        sources().refresh(campaign).isRight() shouldBe true
+        val sessions = listOf("North", "South").map { title ->
+            val created = prep().create(campaign, CreateSession(title, "")).getOrNull()!!
+            service().add(campaign, created.id, request(campaign, created)).getOrNull()!!.session
+        }
+        val before = counts(campaign)
+        val moved = Files.move(file, path.resolve("moved.md"))
+        Files.writeString(moved, raw(card, "Revised").replace("  type: npc", "  type: npc\n  quote: Return at dawn"))
+        val capture = sources().refresh(campaign).getOrNull()!!.capture!!
+        fun location() = jdbc().queryForObject("SELECT path FROM writing.source_association WHERE campaign=? AND card=?",
+            String::class.java, campaign, card)
+        sessions.forEach { session ->
+            val fields = service().current(campaign, session.id).getOrNull()!!.cards.getValue(card).fields
+            fields.title shouldBe "Original"
+            fields.quote shouldBe ""
+        }
+        location() shouldBe "card.md"
+        val entry = library().list(campaign).getOrNull()!!.entries.single()
+        location() shouldBe "moved.md"
+        val pin = MarkdownSelection(capture, "moved.md", card, entry.draft!!, entry.revision!!, "MARKDOWN_CHANGED")
+        val saved = library().updateMarkdown(campaign, MarkdownBatch(listOf(pin))).getOrNull()!!.outcomes.single().saved!!
+        sessions.forEach { session ->
+            val content = service().current(campaign, session.id).getOrNull()!!
+            content.members.single().id shouldBe session.items.single().id
+            content.cards.getValue(card).fields.quote shouldBe "Return at dawn"
+            content.cards.getValue(card).revision shouldBe saved.revision
+            content.revision shouldBe session.revision
+            prep().open(campaign, session.id).getOrNull()!!.items.single().title shouldBe "Revised"
+        }
+        counts(campaign) shouldBe before
+    }
+
+    "C7 reviews independent identities and pins both revisions before joining without losing evidence" {
+        val (campaign, path) = fresh("c7-review")
+        val key = UUID.randomUUID()
+        Files.writeString(path.resolve("card.md"), raw(key))
+        sources().refresh(campaign).isRight() shouldBe true
+        val s = prep().create(campaign, CreateSession("Review", "")).getOrNull()!!
+        val original = service().add(campaign, s.id, request(campaign, s)).getOrNull()!!.session
+        val archive = prep().export(campaign, ExportSessions(listOf(s.id))).getOrNull()!!
+        val imported = prep().import(campaign, archive).getOrNull()!!.sessions.single()
+        val (other, _) = fresh("c7-independent")
+        val foreign = prep().import(other, archive).getOrNull()!!.sessions.single()
+        service().current(other, foreign.id).getOrNull()!!.members.single().candidate shouldBe null
+        val before = service().current(campaign, imported.id).getOrNull()!!.members.single()
+        val candidate = before.candidate!!
+        val pin = AddDraft(imported.revision, candidate.draft, candidate.revision)
+        prep().link(campaign, imported.id, before.id, pin.copy(revision = 100)).isLeft() shouldBe true
+        prep().link(campaign, imported.id, before.id, pin.copy(draftRevision = 100)).isLeft() shouldBe true
+        prep().link(campaign, imported.id, before.id, pin.copy(draft = UUID.randomUUID())).isLeft() shouldBe true
+        val after = prep().link(campaign, imported.id, before.id, pin).getOrNull()!!
+        after.items.single() shouldBe before.retained
+        after.revision shouldBe imported.revision + 1
+        val member = service().current(campaign, imported.id).getOrNull()!!.members.single()
+        member.state shouldBe MemberContent.CURRENT
+        member.card shouldBe key
+        member.candidate shouldBe null
+        prep().link(campaign, imported.id, before.id, pin.copy(revision = after.revision)).isLeft() shouldBe true
+        prep().export(campaign, ExportSessions(listOf(imported.id))).getOrNull()!!.version shouldBe 15
+        prep().open(campaign, original.id).getOrNull() shouldBe original
+    }
+
+    "C4 retains detached archives and unavailable members without guessing by title or path" {
+        val (campaign, path) = fresh("retained-members")
+        val card = UUID.randomUUID()
+        Files.writeString(path.resolve("card.md"), raw(card))
+        sources().refresh(campaign).isRight() shouldBe true
+        val created = prep().create(campaign, CreateSession("Original", "")).getOrNull()!!
+        val added = service().add(campaign, created.id, request(campaign, created)).getOrNull()!!.session
+        val original = added.items.single()
+        val archive = prep().export(campaign, ExportSessions(listOf(created.id))).getOrNull()!!
+        val imported = prep().import(campaign, archive).getOrNull()!!.sessions.single()
+        val retained = service().current(campaign, imported.id).getOrNull()!!
+        retained.members.single().state shouldBe MemberContent.RETAINED
+        retained.members.single().retained!!.markdown shouldBe original.markdown
+        retained.cards.isEmpty() shouldBe true
+        val (other, _) = fresh("other-members")
+        service().current(other, added.id).leftOrNull()!!.code shouldBe "preparation.not-found"
+        val origin = original.provenance.authored!!
+        writing().delete(campaign, origin.draft, origin.revision).leftOrNull()!!.code shouldBe "preparation.confirm-change"
+        // Simulate damaged evidence without using the protected production deletion command.
+        jdbc().update("UPDATE preparation.item SET library_card = ? WHERE id = ?", UUID.randomUUID(), original.id)
+        val missing = service().current(campaign, added.id).getOrNull()!!
+        missing.members.single().state shouldBe MemberContent.UNRESOLVED
+        missing.members.single().retained!!.id shouldBe original.id
+        missing.cards.isEmpty() shouldBe true
+    }
+
     "concurrent whole-card Add retries create one Draft and item, reuse across sessions and retain explicit duplicate choices" {
         val (campaign, path) = fresh("concurrent")
         val card = UUID.randomUUID()
@@ -70,7 +334,7 @@ class SessionLibraryIntegrationTest : StringSpec({
         val results = try { (1..4).map { pool.submit<LibraryAddResult> { service().add(campaign, session.id, command).getOrNull()!! } }.map { it.get(30, TimeUnit.SECONDS) } } finally { pool.shutdownNow() }
         results.count { it.added } shouldBe 1
         results.map { it.items.single() }.distinct().size shouldBe 1
-        counts(campaign) shouldBe listOf(1L, 1L, 1L, 1L)
+        counts(campaign) shouldBe listOf(1L, 1L, 0L, 1L)
         val frozen = prep().open(campaign, session.id).getOrNull()!!
         frozen.revision shouldBe 1
         frozen.items.single().provenance.authored!!.card shouldBe card
@@ -78,9 +342,9 @@ class SessionLibraryIntegrationTest : StringSpec({
         val second = prep().create(campaign, CreateSession("Two", "")).getOrNull()!!
         val added = service().add(campaign, second.id, request(campaign, second)).getOrNull()!!
         added.session.items.single().provenance.authored!!.draft shouldBe frozen.items.single().provenance.authored!!.draft
-        counts(campaign) shouldBe listOf(1L, 1L, 1L, 2L)
+        counts(campaign) shouldBe listOf(1L, 1L, 0L, 2L)
         val draft = writing().open(campaign, library().list(campaign).getOrNull()!!.entries.single().draft!!).getOrNull()!!
-        val duplicate = prep().addDraft(campaign, session.id, AddDraft(frozen.revision, draft.id, draft.revision)).getOrNull()!!
+        val duplicate = prep().addHistoricalDraft(context!!, campaign, session.id, AddDraft(frozen.revision, draft.id, draft.revision)).getOrNull()!!
         val before = counts(campaign)
         val retry = service().add(campaign, session.id, command).getOrNull()!!
         retry.added shouldBe false
@@ -103,24 +367,22 @@ class SessionLibraryIntegrationTest : StringSpec({
         val added = service().add(campaign, session.id, request(campaign, session)).getOrNull()!!
         added.added shouldBe true
         added.session.items.size shouldBe 2
-        service().replace(campaign, session.id, session.items.single().id, request(campaign, added.session)).isLeft() shouldBe true
         val (other, otherPath) = fresh("foreign")
         Files.writeString(otherPath.resolve("card.md"), raw(card, "Independent campaign")); sources().refresh(other).isRight() shouldBe true
         val archive = prep().export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!
         val imported = prep().import(other, archive).getOrNull()!!.sessions.single().id
         val restored = prep().open(other, imported).getOrNull()!!
         service().list(other, imported).getOrNull()!!.entries.single().matches shouldBe emptyList()
-        service().replace(other, imported, restored.items.last().id, request(other, restored)).isLeft() shouldBe true
         service().add(other, imported, request(other, restored)).getOrNull()!!.session.items.size shouldBe 3
-        // Historical full Source captures do satisfy membership without automatic conversion.
+        // Historical captures require review even when the exact UUID is known.
         var legacy = prep().create(campaign, CreateSession("Legacy whole", "")).getOrNull()!!
         legacy = prep().addHistoricalSource(context!!, campaign, legacy.id, HistoricalSource(0, capture, "card.md", null)).getOrNull()!!
-        val noOp = service().add(campaign, legacy.id, request(campaign, legacy)).getOrNull()!!
-        noOp.added shouldBe false
-        noOp.session shouldBe legacy
-        val updated = service().replace(campaign, legacy.id, legacy.items.single().id, request(campaign, legacy)).getOrNull()!!
-        updated.items.single().id shouldBe legacy.items.single().id
-        updated.items.single().provenance.kind shouldBe "authored"
+        val item = legacy.items.single()
+        service().list(campaign, legacy.id).getOrNull()!!.entries.single().matches shouldBe emptyList()
+        val match = service().current(campaign, legacy.id).getOrNull()!!.members.single().candidate!!
+        val joined = prep().link(campaign, legacy.id, item.id, AddDraft(legacy.revision, match.draft, match.revision)).getOrNull()!!
+        joined.items.single() shouldBe item
+        service().add(campaign, legacy.id, request(campaign, joined)).getOrNull()!!.added shouldBe false
     }
 
     "incomplete, conflicting and stale additions reject without any partial writes" {
@@ -160,7 +422,7 @@ class SessionLibraryIntegrationTest : StringSpec({
         prep().open(campaign, session.id).getOrNull() shouldBe session
     }
 
-    "late persistence failure rolls back automatic Draft, association, approval and prepared membership together" {
+    "late persistence failure rolls back automatic card, association and membership together" {
         val (campaign, path) = fresh("rollback")
         Files.writeString(path.resolve("card.md"), raw(UUID.randomUUID())); sources().refresh(campaign).isRight() shouldBe true
         val session = prep().create(campaign, CreateSession("Rollback", "")).getOrNull()!!
@@ -183,13 +445,14 @@ class SessionLibraryIntegrationTest : StringSpec({
         writing().replaceImage(campaign, draft.id, SaveDraft(draft.revision, draft.fields.copy(body = "# New\nIllustrated update"), "replace"), ImageFixtures.png(11, 8).inputStream()).isRight() shouldBe true
         val before = counts(campaign)
         val imageCount = jdbc().queryForObject("SELECT count(*) FROM preparation.image_original WHERE owner_id=?", Long::class.java, campaign)
-        runCatching { broken.replace(campaign, session.id, added.items.single(), request(campaign, added.session)) }.isFailure shouldBe true
+        val retry = service().add(campaign, session.id, request(campaign, added.session)).getOrNull()!!
+        retry.added shouldBe false
+        retry.session.items.single().markdown.contains("Illustrated update") shouldBe true
         counts(campaign) shouldBe before
-        jdbc().queryForObject("SELECT count(*) FROM preparation.image_original WHERE owner_id=?", Long::class.java, campaign) shouldBe imageCount
-        prep().open(campaign, session.id).getOrNull() shouldBe added.session
+        imageCount shouldBe 0L
     }
 
-    "explicit replacement freezes exact text and artwork while retaining notes, item order and all Play state, with portable restart round trip" {
+    "C8 new memberships follow saved text and artwork while retaining notes, item order and all Play state, with portable restart round trip" {
         val (campaign, path) = fresh("replace")
         Files.writeString(path.resolve("scene.md"), raw(UUID.randomUUID(), "Scene", "scene"))
         sources().refresh(campaign).isRight() shouldBe true
@@ -197,7 +460,7 @@ class SessionLibraryIntegrationTest : StringSpec({
         var frozen = service().add(campaign, session.id, request(campaign, session)).getOrNull()!!.session
         val first = frozen.items.single()
         val d = writing().open(campaign, first.provenance.authored!!.draft).getOrNull()!!
-        frozen = prep().addDraft(campaign, session.id, AddDraft(frozen.revision, d.id, d.revision)).getOrNull()!!
+        frozen = prep().addHistoricalDraft(context!!, campaign, session.id, AddDraft(frozen.revision, d.id, d.revision)).getOrNull()!!
         frozen = prep().save(campaign, session.id, SaveSession(frozen.revision, frozen.title, frozen.objective, "Session notes", frozen.items.map { ItemNotes(it.id, "Keep ${it.id}") })).getOrNull()!!
         frozen = prep().association(campaign, session.id, first.id, frozen.items.last().id, ChangeSceneAssociation(frozen.revision, true)).getOrNull()!!
         val old = frozen
@@ -207,14 +470,9 @@ class SessionLibraryIntegrationTest : StringSpec({
         val workspace = play().rename(campaign, session.id, RenamePile(pileWorkspace.revision, PileSlot.PILE_2, "Reference")).getOrNull()!!
         val edited = writing().save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(title = "New scene", body = "# New\nSafe <script>evil</script>"))).getOrNull()!!
         val illustrated = writing().replaceImage(campaign, d.id, SaveDraft(edited.revision, edited.fields, "replace"), ImageFixtures.png(13, 9).inputStream()).getOrNull()!!
-        prep().open(campaign, session.id).getOrNull() shouldBe old
-        val status = service().list(campaign, session.id).getOrNull()!!.entries.single()
-        status.state shouldBe SessionCardState.UPDATE_AVAILABLE
-        status.matches.all { it.canUpdate } shouldBe true
-        val command = request(campaign, frozen)
-        service().replace(campaign, session.id, first.id, command.copy(draft = UUID.randomUUID())).leftOrNull()!!.code shouldBe "writing.stale-revision"
-        service().replace(campaign, session.id, first.id, command.copy(revision = frozen.revision - 1)).leftOrNull()!!.code shouldBe "preparation.stale-revision"
-        val replaced = service().replace(campaign, session.id, first.id, command).getOrNull()!!
+        val replaced = prep().open(campaign, session.id).getOrNull()!!
+        replaced.revision shouldBe old.revision
+        service().list(campaign, session.id).getOrNull()!!.entries.single().state shouldBe SessionCardState.ALREADY_PREPARED
         replaced.items.map { it.id } shouldBe old.items.map { it.id }
         replaced.items.map { it.notes } shouldBe old.items.map { it.notes }
         replaced.sceneLinks shouldBe old.sceneLinks
@@ -225,7 +483,6 @@ class SessionLibraryIntegrationTest : StringSpec({
         replaced.items.first().image shouldBe illustrated.image
         play().open(campaign, session.id).getOrNull() shouldBe workspace
         prep().view(campaign, session.id).getOrNull()!!.items.first().source.html.contains("<script>") shouldBe false
-        service().replace(campaign, session.id, first.id, request(campaign, replaced)).getOrNull() shouldBe replaced
         val archiveService = context!!.getBean(PortableSessionService::class.java)
         val zip = archiveService.export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!.use { it.input().use { source -> source.readBytes() } }
         val imported = archiveService.import(campaign, zip.inputStream()).getOrNull()!!.sessions.single().id
@@ -241,19 +498,27 @@ class SessionLibraryIntegrationTest : StringSpec({
         restoredPlay.pile2.items shouldBe listOf(restored.items.last().id)
         restoredPlay.pile2.cover shouldBe restored.items.last().id
         restoredPlay.pile2.name shouldBe "Reference"
-        val differentType = writing().save(campaign, d.id, SaveDraft(illustrated.revision, illustrated.fields.copy(type = "npc"))).getOrNull()!!
+        val commandType = SaveDraft(illustrated.revision, illustrated.fields.copy(type = "npc"))
+        val impact = writing().save(campaign, d.id, commandType).leftOrNull() as Failure.Conflict
+        val differentType = writing().save(campaign, d.id, commandType.copy(confirmation = impact.confirmation)).getOrNull()!!
+        val cleared = prep().open(campaign, session.id).getOrNull()!!
+        cleared.revision shouldBe replaced.revision + 1
+        cleared.sceneLinks.isEmpty() shouldBe true
+        val reconciled = workspace.copy(revision = workspace.revision + 1, activeSceneItemId = null, sessionCards = listOf(first.id))
         differentType.fields.type shouldBe "npc"
-        service().list(campaign, session.id).getOrNull()!!.entries.single().matches.all { !it.canUpdate } shouldBe true
-        service().replace(campaign, session.id, first.id, request(campaign, replaced)).isLeft() shouldBe true
-        prep().open(campaign, session.id).getOrNull() shouldBe replaced
-        play().open(campaign, session.id).getOrNull() shouldBe workspace
+        prep().open(campaign, session.id).getOrNull() shouldBe cleared
+        play().open(campaign, session.id).getOrNull() shouldBe reconciled
         context!!.close(); context = start()
-        prep().open(campaign, session.id).getOrNull() shouldBe replaced
+        val current = service().current(campaign, session.id).getOrNull()!!
+        current.cards.getValue(d.card).revision shouldBe differentType.revision
+        current.members.map { it.id } shouldBe replaced.items.map { it.id }
+        service().current(campaign, imported).getOrNull()!!.members.all { it.state == MemberContent.RETAINED } shouldBe true
+        prep().open(campaign, session.id).getOrNull() shouldBe cleared
         prep().open(campaign, imported).getOrNull() shouldBe restored
-        play().open(campaign, session.id).getOrNull() shouldBe workspace
+        play().open(campaign, session.id).getOrNull() shouldBe reconciled
     }
 
-    "replacement rebuilds outgoing bindings while old incoming links never substitute the newer prepared revision" {
+    "live links refresh both directions when a target changes" {
         val (campaign, _) = fresh("links")
         val target = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
         val b = writing().save(campaign, target.id, SaveDraft(0, target.fields.copy(title = "B", path = "b.md", body = "# B\nOld target"))).getOrNull()!!
@@ -266,62 +531,58 @@ class SessionLibraryIntegrationTest : StringSpec({
         val aItem = s.items.last().id
         prep().view(campaign, s.id).getOrNull()!!.items.last().source.links.single().target shouldBe "@$bItem#b"
         val b2 = writing().save(campaign, b.id, SaveDraft(b.revision, b.fields.copy(body = "# B\nNew target\n[A](a.md#a)"))).getOrNull()!!
-        s = service().replace(campaign, s.id, bItem, request(campaign, s, "card:${b.card}")).getOrNull()!!
+        s = prep().open(campaign, s.id).getOrNull()!!
         val view = prep().view(campaign, s.id).getOrNull()!!
-        view.items.last().source.links.single().unavailable shouldBe true
+        view.items.last().source.links.single().target shouldBe "@$bItem#b"
         view.items.first().source.links.single().target shouldBe "@$aItem#a"
         s.items.first().provenance.authored!!.revision shouldBe b2.revision
         val manifest = context!!.getBean(PortableSessionService::class.java).manifest(campaign, ExportSessions(listOf(s.id))).getOrNull()!!
-        manifest.version shouldBe 14
+        manifest.version shouldBe 15
         manifest.workspaces.single().workspace shouldBe null
         val archiveService = context!!.getBean(PortableSessionService::class.java)
         val imported = archiveService.restore(campaign, manifest).getOrNull()!!.sessions.single().id
-        prep().view(campaign, imported).getOrNull()!!.items.last().source.links.single().unavailable shouldBe true
+        val items = prep().open(campaign, imported).getOrNull()!!.items
+        prep().view(campaign, imported).getOrNull()!!.items.last().source.links.single().target shouldBe "@${items.first().id}#b"
+        prep().view(campaign, imported).getOrNull()!!.items.first().source.links.single().target shouldBe "@${items.last().id}#a"
     }
 
-    "stale no-op replacement is an HTTP revision conflict and exact no-op ignores readiness without mutation" {
-        val (campaign, _) = fresh("noop-conflict")
+    "C8 status is passive Markdown metadata across association save and export" {
+        val (campaign, path) = fresh("c8-metadata")
+        val key = UUID.randomUUID()
+        Files.writeString(path.resolve("card.md"), raw(key).replace("status: current", "status: superseded"))
+        val capture = sources().refresh(campaign).getOrNull()!!.capture!!
+        val card = library().editSource(campaign, EditLibrarySource(capture, "card.md")).getOrNull()!!
+        card.fields.status shouldBe "superseded"
+        val saved = writing().save(campaign, card.id, SaveDraft(card.revision,
+            card.fields.copy(title = "Visible", status = "draft"))).getOrNull()!!
+        saved.fields.status shouldBe "superseded"
+        val report = context!!.getBean(workbench.writing.application.WritingExportService::class.java)
+            .inspect(campaign, card.id, InspectExport(saved.revision, capture)).getOrNull()!!
+        context!!.getBean(Authoring::class.java).decode(report.markdown).status shouldBe "superseded"
+        val s = prep().create(campaign, CreateSession("No status gate", "")).getOrNull()!!
+        service().add(campaign, s.id, request(campaign, s)).getOrNull()!!.added shouldBe true
+    }
+
+    "C8 adding an illustrated card stores only membership and rejects incomplete new distribution" {
+        val (campaign, _) = fresh("c8")
         val created = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
-        val draft = writing().save(campaign, created.id, SaveDraft(created.revision,
-            created.fields.copy(title = "Mira", summary = "Harbour keeper.", body = "# Mira"))).getOrNull()!!
-        val session = prep().create(campaign, CreateSession("No-op conflict", "")).getOrNull()!!
-        val added = service().add(campaign, session.id, request(campaign, session)).getOrNull()!!
-        val command = request(campaign, added.session)
-        val item = added.items.single()
-        val port = (context as WebServerApplicationContext).webServer!!.port
-        val mapper = context!!.getBean(ObjectMapper::class.java)
-        val client = HttpClient.newHttpClient()
-        fun replace(payload: AddLibraryCard): HttpResponse<String> = client.send(
-            HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/campaigns/$campaign/sessions/${session.id}/library/$item"))
-                .header("Content-Type", "application/json")
-                .PUT(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(payload))).build(),
-            HttpResponse.BodyHandlers.ofString())
-        val retainedCounts = counts(campaign)
-        for (stale in listOf(command.copy(draftRevision = draft.revision - 1), command.copy(draft = UUID.randomUUID()))) {
-            val response = replace(stale)
-            response.statusCode() shouldBe 409
-            mapper.readTree(response.body()).path("code").asString() shouldBe "writing.stale-revision"
-            prep().open(campaign, session.id).getOrNull() shouldBe added.session
-            counts(campaign) shouldBe retainedCounts
-        }
-        val exact = replace(command)
-        exact.statusCode() shouldBe 200
-        mapper.readValue(exact.body(), SessionData::class.java) shouldBe added.session
-        counts(campaign) shouldBe retainedCounts
-        // Historical content can remain prepared even when today's fit/readiness policy blocks new use.
-        val blocked = object : CardLibraries by library() {
-            override fun list(campaign: UUID, query: String, filter: SourceFilter) = library().list(campaign, query, filter).map { catalogue ->
-                catalogue.copy(entries = catalogue.entries.map { it.copy(ready = false) })
-            }
-        }
-        val unchanged = SessionLibraryService(context!!.getBean(Campaigns::class.java), blocked, prep(), context!!.getBean(Transactions::class.java))
-            .replace(campaign, session.id, item, command)
-        unchanged.getOrNull() shouldBe added.session
-        prep().open(campaign, session.id).getOrNull() shouldBe added.session
-        counts(campaign) shouldBe retainedCounts
+        val saved = writing().replaceImage(campaign, created.id, SaveDraft(0, created.fields.copy(
+            title = "Guide", path = "guide.md", body = "Secret text"), "replace"), ImageFixtures.png(18, 12).inputStream()).getOrNull()!!
+        val s = prep().create(campaign, CreateSession("Live", "")).getOrNull()!!
+        val member = service().add(campaign, s.id, request(campaign, s)).getOrNull()!!.items.single()
+        counts(campaign) shouldBe listOf(1L, 0L, 0L, 1L)
+        jdbc().queryForObject("SELECT count(*) FROM preparation.item WHERE id=? AND library_card=? AND origin_kind='library' AND markdown='' AND authored_origin IS NULL AND captured_source IS NULL AND image IS NULL", Long::class.java, member, created.card) shouldBe 1L
+        jdbc().queryForObject("SELECT count(*) FROM preparation.image_original WHERE owner_id=?", Long::class.java, campaign) shouldBe 0L
+        val cards = context!!.getBean(PreparedCards::class.java)
+        cards.card(campaign, s.id, member).getOrNull()!!.artwork!!.metadata shouldBe saved.image
+        val update = writing().save(campaign, created.id, SaveDraft(saved.revision, saved.fields.copy(quote = "Current"))).getOrNull()!!
+        cards.card(campaign, s.id, member).getOrNull()!!.visible.quote shouldBe "Current"
+        writing().save(campaign, created.id, SaveDraft(update.revision, update.fields.copy(title = ""))).isRight() shouldBe true
+        cards.card(campaign, s.id, member).isLeft() shouldBe true
+        service().add(campaign, s.id, request(campaign, s)).getOrNull()!!.items shouldBe listOf(member)
     }
 
-    "HTTP contracts expose destination status, bounded commands, explicit replacement and actionable errors" {
+    "HTTP contracts expose destination status, bounded commands, retired replacement and actionable errors" {
         val (campaign, path) = fresh("http")
         Files.writeString(path.resolve("card.md"), raw(UUID.randomUUID())); sources().refresh(campaign).isRight() shouldBe true
         val s = prep().create(campaign, CreateSession("HTTP", "")).getOrNull()!!
@@ -343,12 +604,17 @@ class SessionLibraryIntegrationTest : StringSpec({
         http(method = "POST", payload = command).statusCode() shouldBe 200
         val draft = writing().open(campaign, result.session.items.single().provenance.authored!!.draft).getOrNull()!!
         writing().save(campaign, draft.id, SaveDraft(draft.revision, draft.fields.copy(title = "New"))).isRight() shouldBe true
-        http("/${result.items.single()}", "PUT", request(campaign, result.session)).statusCode() shouldBe 200
-        http("/${result.items.single()}", "PUT", command).statusCode() shouldBe 409
+        val current = mapper.readValue(http("/current").body(), CurrentSession::class.java)
+        current.members.single().id shouldBe result.items.single()
+        current.cards.getValue(draft.card).fields.title shouldBe "New"
+        current.revision shouldBe result.session.revision
+        (http("/${result.items.single()}", "PUT", request(campaign, result.session)).statusCode() in setOf(404, 405)) shouldBe true
+        (http("/${result.items.single()}", "PUT", command).statusCode() in setOf(404, 405)) shouldBe true
         http(method = "POST", payload = mapOf("key" to command.key)).statusCode() shouldBe 400
         http(method = "POST", payload = mapOf("key" to "x".repeat(65537))).statusCode() shouldBe 400
         http(method = "POST", payload = command.copy(capture = UUID.randomUUID())).statusCode() shouldBe 409
         val schema = client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port/v3/api-docs")).GET().build(), HttpResponse.BodyHandlers.ofString())
-        listOf("listSessionLibraryCards", "addSessionLibraryCard", "replacePreparedLibraryCard").all { it in schema.body() } shouldBe true
+        schema.body().contains("replacePreparedLibraryCard") shouldBe false
+        listOf("listSessionLibraryCards", "addSessionLibraryCard").all { it in schema.body() } shouldBe true
     }
 })

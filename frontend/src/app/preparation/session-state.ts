@@ -1,4 +1,6 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { displaySession } from './live-content';
+import { LinkCandidate, CurrentSession, CardLibraryControllerService } from '../../api/generated';
+import { computed, Injectable, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { PlayNotesState } from '../playthroughs/play-notes-state';
 import { PlayWorkspaceState } from '../playthroughs/workspace-state';
@@ -12,7 +14,6 @@ import {
   SessionView,
   PortableSessionControllerService,
   SessionLibraryControllerService,
-  LibraryEntry,
 } from '../../api/generated';
 
 @Injectable({ providedIn: 'root' })
@@ -25,6 +26,103 @@ export class SessionState {
   readonly transferBusy = signal(false);
   readonly sessions = signal<SessionSummary[]>([]);
   readonly current = signal<SessionData | null>(null);
+  private readonly cards = inject(CardLibraryControllerService);
+  private readonly live = signal<CurrentSession | null>(null);
+  readonly contentError = signal('');
+  private contentRequest = 0;
+  private stamp?: string;
+  private checking = false;
+  readonly display = computed(() => {
+    const session = this.current(),
+      live = this.live();
+    return session && live ? displaySession(session, live) : session;
+  });
+  document(id: string | undefined) {
+    const live = this.live();
+    const card = live?.members.find((m) => m.id === id && m.state === 'CURRENT')?.card;
+    return card ? live!.documents[card] : this.rendered()?.items.find((i) => i.id === id)?.source;
+  }
+  async refreshContent(force = true) {
+    const session = this.current();
+    if (!session?.items.length) {
+      this.resetContent();
+      return;
+    }
+    if (!force && this.checking) return;
+    const request = ++this.contentRequest,
+      epoch = this.epoch;
+    const active = () => epoch === this.epoch && request === this.contentRequest;
+    this.checking = true;
+    try {
+      const options = { httpHeaderAccept: 'application/json' as const };
+      const stamp = await firstValueFrom(
+        this.cards.libraryContentStamp(session.campaign, 'body', false, options),
+      );
+      if (
+        !active() ||
+        (!force && stamp.value && stamp.value === this.stamp && !this.contentError())
+      )
+        return;
+      const live = await firstValueFrom(
+        this.sessionLibrary.currentSessionContent(
+          session.campaign,
+          session.id,
+          'body',
+          false,
+          options,
+        ),
+      );
+      if (!active()) return;
+      const ids = new Set(live.members.map((m) => m.id));
+      const local = this.current()!;
+      const items = new Map(local.items.map((item) => [item.id, item]));
+      const removed = local.items.some((i) => !ids.has(i.id));
+      const changed = removed || live.revision !== local.revision;
+      if (
+        live.id !== session.id ||
+        live.campaign !== session.campaign ||
+        live.revision < local.revision ||
+        live.members.some((m) => !items.has(m.id)) ||
+        (changed && (this.hasUnsaved() || this.play.commandBusy() || this.play.loading()))
+      ) {
+        this.contentError.set('Session changed. Finish local edits and reload to refresh.');
+        return;
+      }
+      if (changed) {
+        // A confirmed change in another tab can clear links or remove members.
+        // Match retained evidence by ID and keep the open Play notes editor mounted.
+        this.current.set({
+          ...local,
+          revision: live.revision,
+          title: live.title,
+          objective: live.objective,
+          notes: live.notes,
+          sceneLinks: live.sceneLinks,
+          items: live.members.map((m) => ({ ...items.get(m.id)!, notes: m.notes })),
+        });
+        if (!ids.has(this.selectedItem() ?? '')) this.selectItem(live.members[0]?.id ?? null);
+        this.queuePreview();
+        if (this.play.current()) void this.play.open(session.campaign, session.id);
+      }
+      this.live.set(live);
+      this.stamp = stamp.value;
+      this.contentError.set('');
+    } catch {
+      if (active())
+        this.contentError.set(
+          'Current Library content unavailable. Displayed content may be out of date.',
+        );
+    } finally {
+      if (request === this.contentRequest) this.checking = false;
+    }
+  }
+  private resetContent() {
+    this.contentRequest++;
+    this.checking = false;
+    this.live.set(null);
+    this.stamp = undefined;
+    this.contentError.set('');
+  }
   readonly selectedItem = signal<string | null>(null);
   readonly status = signal<'saved' | 'pending' | 'saving' | 'failed'>('saved');
   readonly error = signal('');
@@ -102,12 +200,16 @@ export class SessionState {
     const sameSession = this.current()?.id === id && this.current()?.campaign === campaign;
     const previousSelection = sameSession ? this.selectedItem() : null;
     if (sameSession && !reload && !this.invalidatedMembership.has(`${campaign}:${id}`)) return true;
-    if (!sameSession) { this.play.clear(); this.playNotes.clear(); }
+    if (!sameSession) {
+      this.play.clear();
+      this.playNotes.clear();
+    }
     this.saving = undefined;
     const epoch = ++this.epoch;
     this.previewEpoch++;
     this.notice.set('');
     this.loading.set(true);
+    this.resetContent();
     this.current.set(null);
     this.rendered.set(null);
     this.previews.set({});
@@ -123,13 +225,14 @@ export class SessionState {
       );
       if (epoch !== this.epoch) return false;
       this.invalidatedMembership.delete(`${campaign}:${id}`);
+      this.contentError.set(s.items.length ? 'Loading current Library content…' : '');
       this.current.set(s);
       this.selectedItem.set(
         previousSelection && s.items.some((i) => i.id === previousSelection)
           ? previousSelection
           : (s.items[0]?.id ?? null),
       );
-      await this.renderSources();
+      await Promise.all([this.renderSources(), this.refreshContent()]);
       if (epoch !== this.epoch) return false;
       this.queuePreview();
       return true;
@@ -147,6 +250,7 @@ export class SessionState {
     this.epoch++;
     this.listEpoch++;
     this.previewEpoch++;
+    this.resetContent();
     this.current.set(null);
     this.loading.set(false);
     this.notice.set('');
@@ -233,23 +337,16 @@ export class SessionState {
       ),
     );
   }
-  async replaceFromLibrary(item: string, entry: LibraryEntry, capture: string | null) {
+  async linkItem(item: string, match: LinkCandidate) {
+    if (!window.confirm(
+      `Link to “${match.title}”? Saved edits will appear in Prepare and Play. Deleting this Library card will remove the item and its notes from this session.`,
+    )) return false;
     return this.sessionCommand((s) =>
-      this.sessionLibrary.replacePreparedLibraryCard(
-        s.campaign,
-        s.id,
-        item,
-        {
-          revision: s.revision,
-          key: entry.key!,
-          capture,
-          draft: entry.draft ?? null,
-          draftRevision: entry.revision ?? null,
-        },
-        'body',
-        false,
-        { httpHeaderAccept: 'application/json' },
-      ),
+      this.api.linkSessionItem(s.campaign, s.id, item, {
+        revision: s.revision,
+        draft: match.draft,
+        draftRevision: match.revision,
+      }),
     );
   }
   async removeWithConfirmation(id: string) {
@@ -331,7 +428,7 @@ export class SessionState {
         if (!saved.items.some((i) => i.id === this.selectedItem()))
           this.selectItem(saved.items[0]?.id ?? null);
         this.status.set(this.dirty ? 'pending' : 'saved');
-        await this.renderSources();
+        await Promise.all([this.renderSources(), this.refreshContent()]);
         completed = epoch === this.epoch;
       } catch (error) {
         if (epoch === this.epoch) this.fail(error);

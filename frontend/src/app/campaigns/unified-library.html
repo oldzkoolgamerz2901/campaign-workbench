@@ -15,17 +15,20 @@
     <button matButton (click)="returnToWrite()">Return to Write</button>
   }
   <div class="library-tools">
-    <library-filters searchLabel="Search Library" [ready]="!!state.campaign()" />
+    <library-filters searchLabel="Search Library" [ready]="!!state.campaign() && !state.sourceBusy()" />
     <button
-      matButton
-      [disabled]="!state.campaign() || state.refreshing()"
+      matButton="filled"
+      [disabled]="!state.campaign() || state.sourceBusy()"
       (click)="state.refresh()"
     >
-      {{ state.refreshing() ? 'Refreshing…' : 'Refresh sources' }}
+      {{ state.refreshing() ? 'Refreshing…' : 'Refresh Markdown' }}
     </button>
-    <button matButton [disabled]="state.loading()" (click)="state.reload()">
-      Reload catalogue
-    </button>
+    <markdown-updates />
+    @if (state.error()) {
+      <button matButton [disabled]="state.loading() || state.sourceBusy()" (click)="state.reload()">
+        Reload catalogue
+      </button>
+    }
   </div>
   @if (state.error()) {
     <p class="feedback" role="alert">{{ state.error() }}</p>
@@ -51,14 +54,13 @@
               <span class="summary">{{ entry.classification?.metadata?.summary }}</span>
             }
             <span
-              >{{ entry.classification?.metadata?.status ?? 'No valid metadata' }} ·
-              {{ entry.ready ? 'Ready to prepare' : 'Not preparable' }}</span
+              >{{ entry.ready ? 'Ready to prepare' : 'Not preparable' }}</span
             >
             @if (!entry.classification?.metadata || entry.classification?.issues?.length) {
               <span>Incomplete / classification issues</span>
             }
-            @if (entry.conflicts?.length) {
-              <span>Identity conflict</span>
+            @if (markdownStatus(entry); as label) {
+              <span class="markdown-change">{{ label === 'Conflict' ? 'Identity conflict' : label }}</span>
             }
           </button>
         </div>
@@ -72,6 +74,7 @@
       @if (state.selectedEntry(); as entry) {
         <header>
           <h2>{{ entry.title }}</h2>
+          <markdown-review-dialog />
           <div class="document-actions">
             <button
               matButton
@@ -86,11 +89,7 @@
               Edit in Write
             </button>
             @if (state.status()?.matches?.length) {
-              <span>{{
-                state.status()?.state === 'UPDATE_AVAILABLE'
-                  ? 'Prepared · Update available'
-                  : 'Already in session'
-              }}</span>
+              <span>In session</span>
               @for (match of state.status()?.matches; track match.item; let i = $index) {
                 <button matButton (click)="viewPrepared(match.item)">
                   View in Prepare{{
@@ -138,7 +137,9 @@
             <p>
               Selected document changed or could not be loaded. Reload before adding or editing.
             </p>
-            <button matButton (click)="state.reopen()">Reload selected document</button>
+            <button matButton [disabled]="state.sourceBusy()" (click)="state.reopen()">
+              Reload selected document
+            </button>
           }
           @if (choosing()) {
             <section class="session-chooser" aria-label="Choose destination session">
@@ -164,7 +165,7 @@
             <summary>Details</summary>
             <p>
               Card: {{ entry.card ?? 'No declared identity' }} ·
-              {{ entry.draft ? 'Saved Draft revision ' + entry.revision : 'Captured Source' }}
+              {{ entry.draft ? 'Saved card revision ' + entry.revision : 'Captured Source' }}
             </p>
             @for (source of entry.sources; track source.path) {
               <p>
@@ -188,7 +189,7 @@
             }
             @if (state.document()?.draft?.recovery; as recovery) {
               <p>
-                Recovered from workspace {{ recovery.workspace }} · Original Draft
+                Recovered from workspace {{ recovery.workspace }} · Original document
                 {{ recovery.draft }} revision {{ recovery.revision }}
               </p>
             }

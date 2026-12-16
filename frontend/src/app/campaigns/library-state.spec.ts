@@ -147,7 +147,7 @@ describe('Campaign library request identity', () => {
       new Set(),
       new Set(),
       new Set(['session']),
-      new Set(['current']),
+      new Set(),
     ]);
     const refreshes = sources.refreshLibrary.mock.calls.length;
     sources.searchSources.mockReturnValue(

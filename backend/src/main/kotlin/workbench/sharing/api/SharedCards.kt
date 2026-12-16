@@ -18,13 +18,15 @@ data class DistributeCard(@field:Schema(requiredMode = Schema.RequiredMode.REQUI
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val fingerprint: String,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val mode: SharingMode,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?,
-    val pile: UUID? = null, val newPile: String? = null, val revealBack: Boolean = false)
+    val pile: UUID? = null, val newPile: String? = null, val revealBack: Boolean = false, val revealStats: Boolean = false)
 data class SharedCardData(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val visible: SharedCardContent,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val mode: SharingMode,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val artwork: Boolean,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val pile: UUID? = null,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val backRevealed: Boolean = true, val detailsImage: Boolean = false)
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val backRevealed: Boolean = true, val detailsImage: Boolean = false,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val statsRevealed: Boolean? = null)
 data class SharedCollection(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val cards: List<SharedCardData>,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val piles: List<SharedPile> = emptyList())
 data class PlayerCollections(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val identity: PlayerIdentity,

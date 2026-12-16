@@ -1,5 +1,244 @@
 # Verification evidence
 
+## C8 live membership and approval workflow retirement — formal assessment — 2026-12-16
+
+**PASS within C8 scope** for CARD-02–03, SESSION-04–06 and PCP-R1.4. The overall Chromium run retains one known Write failure. Owner acceptance remains open.
+
+The candidate was the uncommitted workspace over `8316a64`. SHA-256 over sorted paths and file bytes under backend/src, frontend/src, frontend/e2e and frontend/player matched before and after the checks at `3efd6c620427ec0ece15154445c6daa87750bd92b1b335587dbab952cbb89f20`. Fresh Gradle execution passed 202 tests in 41 suites with zero skips, failures or errors. All 158 Angular tests, both production builds, version agreement and whitespace checks passed.
+
+- **Membership and status.** SessionLibraryIntegrationTest verifies concurrent and repeated Add, rollback, reference-only storage, zero new approvals and zero copies of Writing media in Preparation. The removed replacement route rejects requests and is absent from OpenAPI. A card imported with superseded metadata remains eligible, keeps that metadata during editing and exports it. Chromium verifies automatic content refresh with stable membership and Play arrangement, absent replacement controls, and the revised card labels.
+- **Distribution and history.** Current fields and artwork reach initial distribution, and incomplete saves block it. The selected Chromium coverage includes independent distributed copies, retry, disclosure, archives and Writing recovery. Historical approval, preserved source, portable session and retained export readers passed backend regression tests. Recovery copies and explicit Markdown variants have their own card identities.
+- **Migration.** The V36 rehearsal compared 27 synthetic predecessor rows before and after applying the constraint change with zero changes to their fields. It accepted 62 reference-only rows and rejected a body assigned to a reference row. The rehearsal rolled back in isolated PostgreSQL.
+- **Browser limit.** 59 of 60 selected Chromium tests passed. The failure at `frontend/e2e/writing.spec.ts:23` reproduced the prior viewport issue recorded under C6 and EN3. The developer rerun at 1280 × 1000 reached line 49, where the older test expects summary text on a physical front that, per CFP-R3.1, displays title and quote. The original viewport assertion remains in the suite.
+
+The isolated app and database were stopped. The Compose test volume was retained. The migration rehearsal used synthetic data.
+
+## C7 membership review and session recovery — repeat formal assessment — 2026-12-16
+
+**PASS within C7 scope.** This assessment supersedes the earlier C7 failure below. Owner acceptance remains separate.
+
+The corrected uncommitted workspace over `8316a64` had matching SHA-256 readings of `93c89a58d505ca2dd53c101602bbc50bc7311ead60a657e060282682ce95982b` over sorted paths and file bytes under backend/src, frontend/src, frontend/e2e and frontend/player before and after the checks.
+
+- **Play layout.** All 49 selected Chromium journeys passed. The unchanged compact pile test at `tabletop.spec.ts:1233` verified aligned drop areas and equal filled and empty pile heights after cover cycling. The desktop and narrow tray test also passed. The status retains its role and tooltip outside the cover drag area.
+- **REC-01–03 and SAP-R1.1–R1.2.** Fresh Gradle execution passed 201 tests in 41 suites with zero skips, failures or errors. The review, recovery, linked and independent content, predecessor archive and image checks described below passed again. Chromium repeated linking, cancellation, archive import, Play history and deletion checks. Replaying V35 on temporary copies in isolated PostgreSQL preserved all prior fields across 190 detached and 50 linked items. No item gained a review flag. The transaction rolled back.
+- **Builds and scope.** All 158 Angular tests in 19 files, DM and player production builds, version agreement and whitespace checks passed. The browser run covered selected Chromium journeys only. The migration rehearsal used synthetic data. The isolated backend and database were stopped and the test volume retained.
+
+## C7 membership review and session recovery — formal assessment — 2026-12-16
+
+**FAIL pending correction.** REC-01–03 and SAP-R1.1–R1.2 recovery checks passed. C7 introduces a reproducible Play pile layout regression. Owner acceptance remains open.
+
+The uncommitted candidate over `8316a64` included earlier increments. The combined SHA-256 over sorted paths and file bytes under backend/src, frontend/src, frontend/e2e and frontend/player was `edc76d1f0704089ebe5a57fa8a504aee8968c58b3fbbbf0883ae11748e8687a6` before and after the checks. Fresh Gradle execution passed 201 tests in 41 suites with zero skips, errors or failures. Angular passed 158 tests in 19 files. DM and player production builds, version agreement and whitespace checks passed. Existing build warnings remain. Selected Chromium journeys passed 48 of 49.
+
+- **Migration and review.** Flyway ran on isolated PostgreSQL. Replaying V35 against a temporary copy of populated item rows with the new column removed preserved all prior fields across 30 detached and 22 linked rows. No row gained a review flag. The rehearsal rolled back. This exercised synthetic data only. SessionLibraryIntegrationTest covered whole-card review, stale pins, foreign and section exclusion, preservation of evidence and prevention of replacement bypass. Chromium verified cancellation, confirmation, refreshed content and preserved notes.
+- **Portability.** SessionLibraryIntegrationTest exported an incomplete save with both image roles, stats, quote and back, rejected a downgrade and restored in another campaign. AuthoredLinkIntegrationTest distinguished an earlier working link from a newly missing anchor. CardBackIntegrationTest, ArtworkLifecycleIntegrationTest and recovery suites covered predecessor readers, malformed input, rollback, changed artwork, preserved approvals and independent history. Chromium covered PlayNotes, placement, current content and Writing recovery.
+- **C7 defect.** `frontend/e2e/tabletop.spec.ts:1286` measured the filled pile at 457.21875 px versus 439.25 px empty. The isolated rerun reproduced the same 17.96875 px difference. The new warning for independent items causes the card template in `tabletop.html` to render a status line above the card inside the pile. Keep status accessible without increasing pile height and rerun the unchanged geometry check and C7 assessment. No corrective edits during verification.
+
+The isolated application and database were stopped. The Compose test volume was retained. No production migration or full browser matrix was run.
+
+## C6 confirmed deletion and Scene changes — formal assessment — 2026-12-16
+
+**PASS within C6 scope** for DELETE-01, SESSION-08, WSD-R1.3 and the consequential type-change paths of MD-04–06 and SAVE-01–03. The broader Chromium run has one existing viewport failure. Owner acceptance remains separate.
+
+### Candidate and checks
+
+The uncommitted workspace over `8316a64` included earlier changes. Matching SHA-256 readings over sorted paths and file bytes under backend/src, frontend/src, frontend/e2e and frontend/player before and after the checks were `3c12ffa307f611f2e7782700f106c6fcf686edc0fdfa27d6c37aef45e3fd7f63`. Fresh Gradle execution passed 199 tests in 41 suites, zero skips, failures or errors. All 158 Angular tests in 19 files, version agreement, DM and player production builds and whitespace checks passed. Existing build warnings remain. The isolated backend and Compose database were stopped. The test volume was retained.
+
+### Acceptance evidence
+
+- **Deletion.** WritingDeletionIntegrationTest covers failed revisions, rollback, retained copies, notes, exports and restart. SessionLibraryIntegrationTest rejects confirmation after adding another session and removes only the reviewed memberships on retry. Chromium verified dependency details, stale local edits, recovery and rediscovery of remaining Markdown. A separate HTTP check deleted a pile cover with an existing Play note and Group Inventory copy. Membership, pile entry and cover disappeared. Play notes and Group collection compared equal before and after. Replaying deletion returned 404.
+- **Type changes.** C6 service tests covered stale active Scene effects, outgoing links, unchanged pile placement, rejected reassociation and Markdown baseline protection. Bulk update rejected a changed type. Chromium verified cancellation and confirmation from both Write and Markdown review, including the open table in a second tab. A separate multipart HTTP check received 409 before confirmation with unchanged saved card and workspace, then saved the image and new type together and returned the active Scene to Session Cards.
+- **Boundaries.** Campaign locking and transaction rollback encompass the Writing command and the Preparation and Play effects. Membership uses explicit logical IDs. Runtime eligibility follows current types while retained evidence remains independent. Modulith and ArchUnit passed. Frontend tests exercised unsaved notes, changed impacts and bounded retries.
+
+### Limits
+
+49 of 50 Chromium journeys passed. The isolated rerun reproduced the previously recorded EN3 baseline issue at `frontend/e2e/writing.spec.ts:23`. The Markdown body was outside the initial viewport after document creation, before the first save. Later assertions in that journey remain unverified. No C6-specific failure was observed. Large dependency lists in native confirmation prompts, physical tablets and non-Chromium browsers were not assessed. C7 archive materialization and legacy association remain separate.
+
+## C5 live Prepare and Play — formal assessment — 2026-12-16
+
+**PASS** for [C5](implementation-plan.md#c5--live-prepare-and-play-presentation-2026-12-16), SESSION-01–03 and the live reading part of SESSION-07. No blocking defect found. Owner acceptance remains separate.
+
+### Candidate and checks
+
+Assessed the uncommitted workspace including existing C1–C4 changes. Fresh Gradle test execution passed 197 tests in 41 suites with zero skips, failures or errors. Angular passed 156 tests in 19 files. Both production builds, dependency version agreement and whitespace checks passed. Existing budget and CommonJS warnings remain. All 40 Chromium journeys passed across artwork, authored preparation, card backs, Play history and notes, preparation and recovery, tabletop, typed Library and unified Library.
+
+### Acceptance evidence
+
+- The mixed-session Chromium journey saved a changed title, summary, quote and stats while Prepare was open. The selected reader and notes survived. Play displayed the new quote and AC. A blank-title save updated the open reader with the latest document and an incomplete warning. Session and Play workspace responses compared equal before and after the content changes. Retained archive reading stayed independent.
+- A separate production-build Chromium check opened Prepare and Play on two sessions referencing one card. One explicit Markdown update changed the displayed title in both without navigation. Both session records and the Play workspace compared equal to their pre-import values.
+- SessionLibraryIntegrationTest checked current links, independent revisions, active Scene and placement, current media descriptors and import across sessions. SessionState tests rejected a late response and preserved local notes and selection. Artwork checks exercised current loading, retry, removal and retained recovery. Tabletop regressions exercised piles, Used, Scene links and movement.
+- Inspection confirmed that the display projection leaves membership, note writes and Play operations under their existing owners. A failed refresh warns about stale data. Current images use working endpoints and content hashes. PCP-R1.3 and the existing viewer contract remain consistent.
+
+### Limits
+
+The visible workspace checks working revisions every four seconds. Unrelated saves can trigger recomposition. No large-campaign performance measurement, physical device assessment or isolated browser check of replacing a Details image during Play was performed. Destructive-change safeguards, legacy migration, current archive materialization and distribution changes remain outside C5.
+
+## C4 current session content — formal assessment — 2026-12-16
+
+**PASS** for the [C4 read foundation](implementation-plan.md#c4--current-session-content-2026-12-16) under SESSION-01–03, SESSION-07 and PCP-R1.1–R1.3. No blocking defect found. Owner acceptance remains separate.
+
+### Candidate and checks
+
+- Matching readings before and after the checks covered 685 files in the uncommitted workspace over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including unrelated existing work. PD1 digest excluding this report was `e9d3f7f93832f91325b017011e4dfa73322028cf708c5db733d2a82934121595`.
+- Fresh `./gradlew test bootJar --rerun-tasks` passed 197 tests across 41 suites with zero skips, failures or errors, including Modulith, ArchUnit, gateway, migration and recovery coverage. Version agreement, 155 frontend tests in 19 files, both production builds and whitespace checks passed.
+- All 22 Chromium regression journeys passed for Library, Preparation, recovery, card backs, Play notes and history. These exercised existing client behaviour. Separate HTTP and integration checks exercised the new current-content read.
+
+### Acceptance evidence
+
+| Area | Result and evidence |
+|---|---|
+| Stable membership and revisions | PASS. SessionLibraryIntegrationTest observed one Writing batch for three members referencing two cards. The current projection reflected the saved fields, quote, stats, both image descriptors and updated link revision. Session revision, item IDs, Scene links, active Scene and pile placement stayed intact. Reordering and editing notes changed the session revision independently. Current references survived restart. |
+| Explicit Markdown import | PASS. A moved file and refresh alone left saved content unchanged. Reading the session did not persist the new locator. Explicit import changed the quote across two sessions, preserving item IDs, revisions and retained content. No extra approvals or memberships appeared. |
+| Independent HTTP checks | PASS. Two sessions resolved a shared card after explicit import. During six more saves, 24 concurrent reads each returned internally consistent title, quote and body for the reported revision. An incomplete save returned its latest fields with issues and no retained fallback. Original Markdown, retained sessions and a distributed handout compared equal before and after. |
+| Compatibility and isolation | PASS. PostgreSQL 18.6 applied V1–V33, then V34 over synthetic whole-source, section and authored rows. All prior columns compared equal and new references were null. An explicit whole-card link succeeded and a section link failed. Tests also covered campaign isolation, same-campaign archive detachment, missing references with readable retained data and historical quote preservation. |
+
+### Limits
+
+Ordinary Add still creates compatibility snapshots. Existing Prepare and Play screens, distribution and export continue consuming retained data pending the later roadmap increments. No claim of live UI refresh or historical backfill is made here. Campaign-wide link index performance at scale remains unmeasured. Browser checks used Chromium and synthetic campaigns. Existing build warnings remain. All 34 current-content requests returned HTTP 200. No HTTP 5xx occurred in 1,148 requests. Three response-write exceptions matched aborted GETs for Play notes, a Library document and a session catalogue by worker thread and completion time within 1 ms. The disconnect initiator remains unknown.
+
+## C3 Markdown refresh and bulk updates — formal assessment — 2026-12-16
+
+**PASS** for [C3](implementation-plan.md#c3--markdown-refresh-and-bulk-updates-2026-12-16), covering MD-01–03, MD-09 and the discovery and preservation aspects of MD-10–11. No blocking defect or scope deviation found. Owner acceptance remains separate.
+
+### Candidate and checks
+
+- Matching readings before and after the checks covered 682 files in the uncommitted workspace over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including unrelated existing work. PD1 digest excluding this report was `bcdea5cb9e2e13f357ea1d7e9164958ad4b7992dd00d2d9620abb8c9c5f04a32`.
+- Fresh `./gradlew bootJar test --rerun-tasks` passed 194 tests across 41 suites with zero skips, failures or errors, including architecture, gateway, capture publication and Writing recovery checks. All 155 frontend tests across 19 files, both production builds and whitespace checks passed.
+- All 13 Chromium Library and UX-C3/C5 journeys passed. Three more runs each of reader layout, Draft precedence, C2 decisions and C3 bulk selection passed 12/12.
+
+### Acceptance evidence
+
+| Area | Result and evidence |
+|---|---|
+| Refresh and discovery | PASS. Chromium confirmed campaign-wide counts with a restricted Library search, preserved the search, exposed searchable changes and issues, and retained readable content on failure. Independent HTTP checks moved a disposable campaign directory out of reach. Refresh returned 422 with recovery guidance and the complete previous catalogue and capture remained identical. |
+| Selection and confirmation | PASS. Chromium checked explicit and automatic selection, missing files, divergent edits, conflicting identities, one distinct session for two selected cards, Back and Escape without mutation, and a fresh selection after reopening. Frontend tests exercised pending saves before both confirmation and update, and accounted for uncertain and unattempted cards after a transport failure. |
+| Per-card outcomes | PASS. A competing browser save left one updated and one rejected card with the concurrent edit intact. CardLibraryIntegrationTest also verified successful neighbours around stale, divergent and type-changing selections, duplicate rejection and replay safety. |
+| Concurrent batches and preservation | PASS. Independent HTTP checks rejected a twelve-card request before mutation. Two simultaneous ten-card requests in opposite orders returned exactly one success and one rejection per card. After the remaining two updates and replay, all twelve revisions advanced once, all baselines synchronized and file bytes matched. A separate stale-capture rejection and fresh bulk update preserved two prepared sessions and a distributed handout. |
+
+### Limits
+
+Coverage used synthetic campaigns and Chromium. Large-campaign throughput and other browsers remain unmeasured. Three AsyncRequestNotUsableException events matched aborted document GETs by worker thread and completion time within 2 ms. No HTTP 5xx occurred in 1,085 requests. The disconnect initiator remains unknown. Existing production size and CommonJS warnings remain.
+
+## C2 formal re-verification after V-C2-01 — 2026-12-15
+
+**PASS. V-C2-01 resolved.** This supersedes the earlier hold for [C2](implementation-plan.md#c2--individual-markdown-updates). No further correction indicated for MD-04–08, MD-10–11 or SAVE-03 within C2.
+
+- The working tree over `8316a641ee9ede3b2a93b2ba27e89648892be631` matched before and after the checks. PD1 digest excluding this report covered 677 files with SHA-256 `b3bfd122eaad95f07ef0cefc0881e2b9b418e97af910f23aaaecc98320fc216a`.
+- Fresh `./gradlew bootJar test --rerun-tasks` passed 193 tests in 41 suites with zero skips, failures or errors. All 153 frontend tests in 18 files, both production builds and whitespace checks passed. Existing build warnings remain.
+- The state test exercised both operation orders including the pending catalogue response. Chromium passed all 10 Library journeys and four additional runs each of Draft precedence, Library navigation and C2 review (12/12). The regression journey held refresh open with an already stale reader, confirmed reload was disabled, then displayed the newer saved revision after explicit reload. It also checked missing-file and deletion fallback. No false capture conflict recurred.
+- Independent HTTP checks rejected both stale choices. Update preserved source bytes, two prepared sessions and a distributed handout. Five competing Keep and Update pairs each returned one success and one conflict. Saved content matched each winner and synchronization was restored.
+- Across 926 requests, the Markdown endpoints returned 43 successes and 12 expected conflicts. No HTTP 5xx was recorded. Matching worker thread and completion time within 1 ms linked one AsyncRequestNotUsableException to a document GET and two HttpMessageNotWritableException events to session Library GETs. All three showed Tomcat connection status X (aborted response). The initiator of each disconnect remains unknown. No Markdown decision was implicated. Browser coverage used Chromium and isolated synthetic campaigns.
+
+## C2 individual Markdown updates — formal assessment — 2026-12-15
+
+**PASS for the [C2 decisions and preservation requirements](implementation-plan.md#c2--individual-markdown-updates). FAIL for the adjacent Library refresh and reload regression check.** Recommend holding acceptance until V-C2-01 is resolved. No C2 scope deviation found.
+
+### Candidate and checks
+
+- Assessed the uncommitted workspace over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including unrelated existing changes. Matching readings before and after the checks covered 677 files using the PD1 method excluding this report. SHA-256 `95b16b94799daf2fdb422d1c8f06bb0529302e0005e813e3fcb25b04b270b1ef`.
+- Fresh `./gradlew bootJar test --rerun-tasks` passed 193 tests in 41 suites with zero skips, errors or failures, including architecture, gateway, migration and recovery coverage. Regenerated the Angular client from Spring OpenAPI. Version agreement, 152 frontend tests in 18 files, both production builds and whitespace checks passed. Existing DM size, style budget and CommonJS warnings remain.
+- Used isolated PostgreSQL and temporary campaigns. All 10 Chromium Library journeys passed in the full run. Three additional isolated C2 repeats passed. Separate navigation and draft precedence controls passed 4 of 6 attempts.
+
+### Acceptance evidence
+
+| C2 scope under MD-04–08, MD-10–11 and SAVE-03 | Result and evidence |
+|---|---|
+| Review and cancellation | PASS. Chromium exercised field differences, removals, expandable long text, session usage, Escape, Update, competing save and Keep on conflict. Frontend tests covered pending edits and late responses. |
+| Update and preservation | PASS. CardLibraryIntegrationTest covered the seven managed fields, retained logical and working identities, origin, metadata, stats, both images and portable recovery. An independent HTTP check confirmed the title changed on the same card while the Markdown file, two prepared sessions and a distributed handout stayed unchanged. |
+| Keep and later edits | PASS. Integration tests confirmed the saved card remained intact, the decision survived restart and a later Markdown edit was detected. |
+| Stale and competing decisions | PASS. Integration tests exercised mismatched campaign, path, capture, working identity and card, unsafe input, repeated decisions and a competing save. Independent HTTP checks returned 409 for both choices after a capture change. Each of five simultaneous Keep and Update pairs produced one success and one 409. Both choices won at least once. |
+
+### V-C2-01 — selected document can remain stale during refresh
+
+In `frontend`, run `WORKBENCH_CHECK_FRONTEND_PORT=4268 npx playwright test unified-library.spec.ts -g 'Library navigation retains|Draft precedence' --repeat-each=3` against the test backend. Navigation passed 3/3. Draft precedence passed 1/3. With a newer saved revision already available, change the Markdown file, click Refresh sources and immediately click Reload selected document. Both failures at `frontend/e2e/unified-library.spec.ts:312` showed “Capture changed again. Reload catalogue.” The reader still lacked “Newer saved revision.” after five seconds.
+
+The control exercised neither C2 decision. The result is consistent with overlapping refresh and reopen requests comparing different catalogue captures. Attribution to C2 is unproven. No lost saves were observed. Recommend coordinating these actions and adding a deterministic overlap test before repeating verification. The wider refresh redesign remains in C3.
+
+### Diagnostics and limits
+
+The full browser run logged one AsyncRequestNotUsableException and one HttpMessageNotWritableException before the first browser Markdown review request. A control without C2 operations also logged one HttpMessageNotWritableException. Focused repeats logged neither. Access logs showed no HTTP 5xx responses and recorded 37 successful Markdown requests and 11 expected conflicts. The exception causes and any relation to V-C2-01 remain unconfirmed. Browser coverage was limited to Chromium and synthetic campaigns.
+
+## C1 Markdown synchronization foundation — formal assessment — 2026-12-15
+
+**PASS** for the [approved C1 scope](implementation-plan.md#c1--markdown-synchronization-foundation) and the detection and baseline portions of MD-01, MD-03, MD-05, MD-07–08 and MD-10–11. All 16 planned scenarios passed. No blocking defect or scope deviation found. Owner acceptance remains separate.
+
+### Candidate and checks
+
+- Assessed the uncommitted workspace over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including unrelated existing work. Two readings during and after the checks matched for 672 files using the PD1 digest method below, excluding this report. SHA-256 `4d3024947b50629f9a3d3a06cc4b205670bb948a627d81b252d51ccccb0c1c2d`.
+- Fresh backend `./gradlew test --rerun-tasks` passed 190 tests across 41 suites, zero skips, failures or errors. Includes PostgreSQL/Flyway startup, Modulith and ArchUnit, Writing save safeguards and historical recovery tests. Regenerated the Angular client from SetupIntegrationTest's Spring OpenAPI and checked all eight syncState values against the generated model. Version agreement, 149 frontend tests in 17 files, both production builds and whitespace checks passed.
+- Independent PostgreSQL 18.6 check applied V1–V32 SQL in order, inserted a synthetic campaign and source association, then applied V33. Original identity, path, capture, declared ID and hash survived with all comparison columns null. The constraint rejected incomplete and malformed evidence and accepted different valid source and card fingerprints.
+
+### Acceptance evidence
+
+| Scenarios | Result and evidence |
+|---|---|
+| C1-01–05 | PASS. MarkdownSynchronizationTest exercised unchanged, one-sided, divergent and convergent values including distinct acknowledged baselines, field boundaries and line endings. CardLibraryIntegrationTest exercised capture visibility, saved local edits, convergence and subsequent external drift without replacing the saved card. |
+| C1-06–08 | PASS. Separate artwork, stats and Details image saves each remained synchronized. The entire saved card was unchanged after external refresh. |
+| C1-09–12 | PASS. CardLibraryIntegrationTest exercised missing and moved files, duplicate declarations, repeated REVIEW_REQUIRED for an unproven UUID match, and reconstruction from retained origin and exact export evidence. |
+| C1-13–15 | PASS. Matching export recognized, agreement survived restart and a later edit, and identical UUIDs in separate campaigns retained independent comparison states. |
+| C1-16 | PASS. Association archives round-tripped without rebinding. CardBackIntegrationTest verified literal predecessor recovery, version rejection and retained hashes. WritingRecoveryIntegrationTest covered detached restoration and rollback. |
+
+### Limits and exit
+
+The comparison uses managed fields and records agreement during catalogue resolution under the campaign lock. The legacy state field retains its previous meaning. Use syncState for change detection. NEW denotes a captured document without a working card. The migration check used synthetic data. No owner campaign was migrated. DM bundle/style budget and CommonJS warnings remain. Browser review, Keep my card and replacement workflows belong to later increments. No application or test sources changed during verification.
+
+## PD1 permanent player deletion — formal assessment — 2026-12-15
+
+**PASS** against the [approved deletion requirements](product-specification.md#permanent-player-deletion--accepted-requirements--2026-12-15) and [Sharing architecture](implementation-plan.md#permanent-player-deletion--accepted-architecture--2026-12-15). No PD1 defect or scope deviation found. Owner acceptance remains separate.
+
+### Candidate and checks
+
+- Assessed the uncommitted workspace over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including existing unrelated changes. Before and after verification, 668 tracked and non-ignored untracked files excluding this report produced SHA-256 `da546fe882870a56d859d5de20c9f6e98bbef9e4ea60fabc7b394575da87cc2e` using sorted repository-relative UTF-8 paths, each followed by a zero byte and binary SHA-256 content digest.
+- Backend `./gradlew test bootJar --rerun-tasks` passed 184 tests in 40 suites with zero skips, failures or errors. Gateway checks denied all 106 private OpenAPI operations. Version agreement, 149 frontend tests in 17 files and both production builds passed. Kotlin, bundle size and CommonJS warnings remain.
+- All 15 Chromium journeys in the sharing and enemy-sharing specs passed against isolated PostgreSQL. A separate disposable Chromium check served the production DM assets via request interception against the live test backend. Its first launch used an incorrect font path. The corrected harness passed without application changes.
+
+### Acceptance evidence
+
+| Area | Result and evidence |
+| --- | --- |
+| Roster and confirmation | PASS. The onboarding journey verified cancellation, focus return, unchanged roster, confirmed deletion, Group fallback and reload. The production check verified the named irreversible warning, deletion with an illustrated personal pile and paired device, and deletion of an inactive player. |
+| Ownership and recovery | PASS. SharingDistributionIntegrationTest covered claimed Group inventory, handouts, discarded cards, preservation of transfers and Group copies, and rejection in another campaign. The production check confirmed a withdrawn handout vanished from recovery, restoration failed, Group retained its original card and the prepared source fingerprint was unchanged. |
+| Access and cleanup | PASS. The player connector denied the DM deletion request. After deletion the paired credential returned HTTP 401 and the outstanding invitation failed. SQL in the production-check fixture found zero players, devices, invitations and piles, one retained Group content row, two artwork derivatives and two consumed distributions with null card references. |
+| Atomicity and retry | PASS. A forced transaction rollback preserved device access and the original claimed delivery. A racing activation could not recreate the deleted player. Retrying the original Group operation after deletion failed. A simulated HTTP 500 before dispatch displayed an error and preserved the collection and credential. |
+
+Review confirmed campaign locking and recipient-based cleanup within Sharing. V32 retains operation IDs and original request parameters for retry protection. The browser rejection and database rollback were exercised separately. No physical tablet, exhaustive concurrency schedule or network loss immediately after deletion commit was tested. A lost response can leave the DM uncertain until roster refresh.
+
+## Enemy library and independent statistics visibility — formal assessment — 2026-12-14
+
+**PASS for [EN-01 through EN-12](product-specification.md#enemy-library-and-independent-statistics-visibility--approved-2026-12-14).** All twelve criteria passed. The wider Chromium selection had one previously reproduced Writing failure, documented below. Owner acceptance remains separate.
+
+### Candidate and method
+
+- Assessed the uncommitted EN1–EN5 worktree over `8316a641ee9ede3b2a93b2ba27e89648892be631`, including staged enemy material, untracked sources and the preceding artwork edits. Before and after checks, 667 tracked and non-ignored untracked files excluding this report produced SHA-256 `3a96e1168bd0201c3ec5cdae97802992bfe7d2eb7f119ce6ce207425fbc7bbc9`. Hash input was the sorted sequence of repository-relative UTF-8 paths, each followed by a zero byte and its binary SHA-256 content digest.
+- Full `./gradlew test bootJar --rerun-tasks` passed 182 tests in 40 suites with zero errors, failures or skips. This includes module boundaries, V31 migration and constraint, and denial of all 105 private OpenAPI operations on the player gateway.
+- Version checks and all 149 frontend tests in 17 files passed. The first combined run exited with code 134 during the DM build. The standalone DM production build passed with budget and CommonJS warnings. The player build passed. Both staged and unstaged whitespace checks passed.
+- Real-backend Chromium selection passed 26 of 27 journeys across enemy import and sharing, structured stats, sharing, card backs, flips, geometry, Details images, recovery, Writing and deletion. All four canonical card-layout fixture journeys passed separately. Temporary artifacts were written under `/private/tmp/en6-browser-8316a64` and `/private/tmp/en6-layout-8316a64`. Checks used isolated databases and temporary campaign directories.
+- Supplementary checks used the packaged backend, two isolated campaigns and Chromium with the compiled DM assets. They compared the catalogue with source documents, exercised every picker option and API lookup, created all drafts, restored the archive and copied its drafts into the second campaign. Separate probes compared dense Details with complete returned values and checked an illustrated NPC across cancellation, failure and retry.
+
+### Acceptance results
+
+| Criterion | Result | Evidence |
+|---|---|---|
+| EN-01 | Pass | All 52 packaged Markdown files matched source bytes. Both campaigns listed the same 181 unique choices in alphabetical order. Each option was selectable with Select enabled. Every lookup and NPC creation succeeded. `EnemyCatalogueTest` checked fields, grids, section order and named entry text against source. The supplementary check also compared subtitles and legendary rules. |
+| EN-02 | Pass | `enemy-library.spec.ts` matched mixed-case partial search across Goblin and Hobgoblin names, verified ordering and disabled selection after a no-match search. |
+| EN-03 | Pass | All 181 initial drafts matched their selected name, NPC type, full lookup stats, zero revision and empty authored fields and images. `WritingIntegrationTest` and Chromium also exercised creation. |
+| EN-04 | Pass | Browser comparisons retained every other authored field, including an empty title. An illustrated Goblin Minion replacement with Archmage stats preserved both image references and all other draft data apart from the expected revision advance. |
+| EN-05 | Pass | Cancel, Escape and declining replacement left drafts unchanged. The supplementary illustrated-card check compared persisted content after the autosave interval. |
+| EN-06 | Pass | The archive and reloaded drafts matched all 181 originals. Restored copies retained titles and stats under fresh IDs. Writing tests isolated edits to one copy. Chromium verified an edited HP value after reload and equality of prepared stats. `StructuredStatsIntegrationTest` covered frozen revisions and portable recovery. |
+| EN-07 | Pass | The built Details reader matched six ability rows per creature, section headings and all ordered entries for Archmage (6) and Ancient Red Dragon (9), including spell limits and legendary rules. The last entry was reachable without horizontal overflow at 1280 and 390 CSS pixels. |
+| EN-08 | Pass | `SharingDistributionIntegrationTest` compared hidden and absent stats in serialized player content and layouts, including filtered mutation paths. `enemy-sharing.spec.ts` and `structured-stats.spec.ts` checked withheld data, empty backs, Details and the absence of DM controls. |
+| EN-09 | Pass | Both DM confirmations ran through the UI. The paired touch-emulated tablet refreshed on polling, showed AC and complete Details, and retained the same instance and placement. Concurrent requests produced one stats event. |
+| EN-10 | Pass | Sharing tests retained permissions through moves, claim, transfer, removal, restoration, retry and restart. Injected failures rolled back permission and history. Interrupted delivery retained its selected permission without a duplicate. |
+| EN-11 | Pass | Manually authored stats and imported copies exercised all three choices across the journeys. Stat-free distribution retained the checkbox and back reveal. Details image access and existing sharing lifecycle journeys passed. |
+| EN-12 | Pass | Invalid selections created no draft. Failed lookup reported unchanged stats and permitted retry. An aborted illustrated-card lookup left the saved draft identical. Writing state tests covered delayed responses after edits and navigation. |
+
+### Architecture, findings and limits
+
+The implementation follows EN-A1 through EN-A10. Writing owns a read-only catalogue and independent revisioned copies. The existing editor, frozen snapshots and renderer remain in use. Sharing owns disclosure and filters content before layout and serialization. The player cache distinguishes visible stats without receiving the DM flag. No material architectural deviation was found.
+
+- **Existing Writing limitation.** `frontend/e2e/writing.spec.ts:23` failed because the Markdown body was outside the initial viewport after ordinary document creation. EN3 reproduced this on the baseline frontend and recorded a second, taller-viewport card-summary expectation at line 49. Phase 6 reproduced the default-viewport failure. Subsequent assertions in that journey remain unverified. Dedicated enemy workflows passed independently.
+- **Documentation.** The historical CD5 summary in `README.md` still describes back reveal as the stats gate. The approved EN requirements and current user guide specify a separate stats reveal.
+- Evidence covers the checked-in-format Markdown corpus, not independent accuracy against the printed manual. Device evidence is Chromium with touch emulation. Physical tablets, Safari and owner visual acceptance remain open. No application, test or configuration changes were made during formal verification.
+
 ## CD5 — optional structured stats — formal assessment — 2026-11-17
 
 **PASS within the approved source-review, backend/frontend, integration and Chromium scope.** The owner authorized CD5 implementation, tests and formal verification. The implementing agent performed this assessment without an independent reviewer. Authorities: approved card communication/stats refinements, the HTML reference, accepted CD5 architecture/plan, Writing WSD-R9/WCP-R2, Sources CFP-R1.3, Sharing SCP-R4.1 and shared PlayingCard CFP-R3.4.

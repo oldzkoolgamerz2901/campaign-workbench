@@ -83,7 +83,7 @@ test('flips in all six views, resets on changed views and preserves frozen recov
     await expect(card.locator('script, b')).toHaveCount(0);
     await page.getByLabel('Card back text', { exact: true }).fill('Changed working back.');
     await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await flip(card, 'Changed working back.');
     for (const width of [1280, 1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });

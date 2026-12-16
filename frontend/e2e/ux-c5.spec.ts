@@ -94,7 +94,7 @@ test('cross-workspace action hierarchy, feedback and light-panel keyboard contra
         body: JSON.stringify({ detail: 'Visual review refresh failure' }),
       }),
     );
-    await page.getByRole('button', { name: 'Refresh sources', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     const alert = page.locator('.feedback[role=alert]');
     await expect(alert).toBeVisible();
     const errorStyle = await alert.evaluate((el) => ({

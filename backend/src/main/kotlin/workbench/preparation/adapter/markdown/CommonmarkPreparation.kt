@@ -18,7 +18,23 @@ class CommonmarkPreparation : PreparationMarkdown {
     private val parser = Parser.builder().extensions(extensions).build()
     override fun render(text: String) = renderWith(text, null, emptyList())
     override fun captured(items: List<PreparedItem>) = items.associate { it.id to renderWith(it.markdown.substring(it.capturedSource?.bodyStart ?: 0), it, items) }
-    private fun renderWith(text: String, origin: PreparedItem?, items: List<PreparedItem>): RenderedMarkdown {
+    override fun live(members: List<SessionMember>, cards: Map<java.util.UUID, workbench.writing.api.CurrentCard>): Map<java.util.UUID, RenderedMarkdown> {
+        val byDraft = members.mapNotNull { member -> cards[member.card]?.let { it.draft to member.id } }
+            .associateBy({ it.first }, { it.second })
+        return cards.mapValues { (_, card) ->
+            renderWith(card.fields.body, null, emptyList()) { index, destination ->
+                val link = card.links.getOrNull(index)?.takeIf { it.destination == destination }
+                when (link?.kind) {
+                    "draft" -> byDraft[link.draft]?.let { "@$it#${link.anchor.orEmpty()}" }
+                    "local", "self" -> link.anchor
+                    else -> null
+                }
+            }
+        }
+    }
+
+    private fun renderWith(text: String, origin: PreparedItem?, items: List<PreparedItem>,
+        liveTarget: ((Int, String) -> String?)? = null): RenderedMarkdown {
         val root = parser.parse(text)
         val anchors = mutableSetOf<String>()
         root.accept(object : AbstractVisitor() {
@@ -45,7 +61,7 @@ class CommonmarkPreparation : PreparationMarkdown {
                         is Link -> {
                             val uri = try { URI(node.destination.replace(" ", "%20")) } catch (_: Exception) { null }
                             val external = uri?.takeIf { it.scheme?.lowercase() in setOf("http", "https") && it.host != null }?.toASCIIString()
-                            val target = if (origin == null) uri?.takeIf { !it.isAbsolute && it.authority == null && it.path.orEmpty().isEmpty() && it.query == null }?.fragment?.takeIf { it in anchors }
+                            val target = if (liveTarget != null) liveTarget(links.size, node.destination) else if (origin == null) uri?.takeIf { !it.isAbsolute && it.authority == null && it.path.orEmpty().isEmpty() && it.query == null }?.fragment?.takeIf { it in anchors }
                                 else if (origin.provenance.kind == "authored") authoredTarget(uri, node.destination, origin, items, links.size) else capturedTarget(uri, origin, items)
                             val key = "prepared-link-${links.size}"
                             links += RenderedLink(key, target, external, target == null && external == null)

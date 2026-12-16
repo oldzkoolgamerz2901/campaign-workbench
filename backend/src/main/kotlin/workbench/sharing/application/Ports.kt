@@ -5,6 +5,7 @@ import java.time.Instant
 import java.util.UUID
 
 interface SharingStore {
+    fun deletePlayer(campaign: UUID, player: UUID)
     fun players(campaign: UUID): List<CampaignPlayer>
     fun deviceCounts(campaign: UUID): Map<UUID, Int>
     fun invitationById(campaign: UUID, player: UUID, id: UUID): PairingInvitation?

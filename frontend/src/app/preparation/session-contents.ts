@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { PreparedItemData } from '../../api/generated';
+import { DisplayItem } from './live-content';
 
 @Component({
   selector: 'session-contents',
@@ -25,7 +25,7 @@ export class SessionContents {
   readonly artwork = inject(PreparedArtwork);
   readonly campaign = input('');
   readonly session = input('');
-  readonly items = input<PreparedItemData[]>([]);
+  readonly items = input<DisplayItem[]>([]);
   readonly selected = input<string | null>(null);
   readonly reading = input(false);
   readonly expanded = input(true);
@@ -77,10 +77,8 @@ export class SessionContents {
       setTimeout(() => this.revealSelected());
     });
   }
-  context(item: PreparedItemData) {
-    const origin = item.provenance.authored;
-    if (origin)
-      return `${item.capturedSource?.classification?.metadata?.type ?? 'Card'} · Draft revision ${origin.revision}`;
+  context(item: DisplayItem) {
+    if (item.contentWarning) return item.workingDraft ? 'Incomplete card' : 'Retained content';
     return item.provenance.section
       ? (item.capturedSource?.classification?.metadata?.title ?? item.provenance.path)
       : (item.capturedSource?.classification?.metadata?.type ?? 'Document');

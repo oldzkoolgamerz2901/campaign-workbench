@@ -38,6 +38,14 @@ Add Share to existing navigation with save/navigation protections. Its integrate
 
 Scanning exchanges the temporary fragment token, removes it from the address bar, stores the returned campaign credential and opens Group Cards. My Cards is a separate shell with mirrored sticky navigation; both remain empty until a later distribution increment. Same-origin reload/reconnect selects a valid stored campaign credential without a player selector or deleting another campaign's credential on denial. Access denial hides identity/collections and stops ordinary polling; unknown transport failure keeps stale in-memory information and retries safely. Retry of an interrupted exchange may reuse the in-memory temporary token, but a consumed token cannot recover a lost credential. Serve only completed compiled player assets through Spring; keep DM assets/API and the Angular dev server private. Full session-use packaging remains excluded.
 
+### Permanent player deletion — accepted requirements — 2026-12-15
+
+The DM can choose **Delete player** from the Share roster menu for any active or inactive player, even with cards or paired devices. Confirmation names the player and warns that deleting their cards and piles is permanent and paired devices will lose access. Cancel changes nothing.
+
+Confirmation permanently removes the campaign player, personal piles, all inventory and handouts currently assigned to them (including claimed Group inventory), their recoverable cards, paired devices and outstanding invitations. Existing credentials and invitations fail on the next server interaction. Group cards, cards transferred away, other players' collections and original campaign material remain unchanged.
+
+Deletion is atomic. On failure, show an error and retain all data. On success, refresh affected Share views. Deleted data stays absent after reload and cannot be restored. There is no automatic redistribution or bulk deletion. Deactivation remains unchanged.
+
 ### Sharing gesture and pile follow-up — accepted requirements — 2026-10-27
 
 The owner approved the following follow-up. It supersedes conflicting earlier Sharing menu, keyboard-alternative and expanded-reader action requirements; the owner explicitly accepts the consequences of removing these alternatives. Play behavior remains unchanged.
@@ -1046,3 +1054,112 @@ Cards are the primary unit for presenting and sharing material with players. **F
 ### Explicit non-goals
 
 No generic rich-text/HTML editor, user-configurable stat template engine, additional attachments beyond one image, automated mechanics, player knowledge/discovery engine, new sharing collection model, separate reader per content kind, or database restore changes under this feature.
+
+## Enemy library and independent statistics visibility — approved 2026-12-14
+
+These requirements supersede the earlier rule that revealing a back also reveals stats. Existing card presentation, authoring, sharing and recovery rules otherwise continue to apply.
+
+### Enemy selection and NPC drafts
+
+- Write offers one read-only enemy library across campaigns, sourced from `docs/Enemies/`. List each of the 181 stat blocks individually by name in alphabetical order. Support case-insensitive partial name search. Show names only, with direct selection and no inspection step or advanced filters.
+- **New NPC from enemy library** appears alongside card creation. Selection creates an editable NPC draft in the active campaign with the enemy name as title and its complete stats. Quote, back text, artwork, Details image, document body and tags start empty.
+- **Load from enemy library** appears in optional Stats on existing NPC cards. Change only stats, preserving even an empty title. Require explicit confirmation before replacing existing stats in full. Cancellation leaves the draft unchanged. Report failed imports without partial changes. Preserve ordinary save, conflict and unsaved-work protections.
+- Each import is an independent editable copy. Library changes never alter existing cards. Import creature subtitle, AC, HP, initiative, speed, CR, six scores with modifiers and saves, skills, senses, immunities, resistances, vulnerabilities, gear, languages, traits, actions, bonus actions, reactions, legendary actions and spellcasting where present. Preserve dice expressions, conditional effects, recharge rules and spell limits without calculation.
+- Exclude lore, habitat, treasure, flavour tables, lair descriptions, source references and scans. Keep fixed card dimensions and typography, core stats priority, complete overflow groups in Details and existing front eligibility. Never silently truncate mechanics.
+
+### Sharing
+
+- For every card type and both manual and imported stats, the DM can share front only (default), front and back, or front and back with stats. Cards without stats retain existing behaviour. Details image access is unchanged.
+- Show the DM the current state. Later reveals are permanent on the same instance and progress from front to back to stats. Stats require a revealed back. Never transmit withheld stats or indicate their existence to players. A revealed back with hidden stats appears identical to one without stats.
+- No historical visibility conversion is required because the owner confirmed no cards have been shared.
+
+### Acceptance criteria
+
+| ID | Observable result |
+|---|---|
+| EN-01 | All 181 enemies are individually selectable and convert to valid card stats. |
+| EN-02 | Partial name search matches regardless of case. |
+| EN-03 | A new NPC has the selected name, NPC type, complete stats and specified empty fields. |
+| EN-04 | Loading stats preserves every other existing NPC field. |
+| EN-05 | Cancelling selection or replacement leaves content unchanged. |
+| EN-06 | Copies remain independently editable and survive save, reload, preparation and recovery. |
+| EN-07 | Details retains complete mechanics for dense enemies including the Archmage and Ancient Red Dragon. |
+| EN-08 | Revealing the back discloses no hidden stats through player responses or presentation. |
+| EN-09 | Explicit stats reveal makes them accessible on the same shared instance. |
+| EN-10 | Visibility survives transfers, collection and pile operations, and same-instance recovery. |
+| EN-11 | Manual stats continue to work under the new disclosure rules. Cards without stats behave as before. |
+| EN-12 | Failed imports report the error and leave existing content intact. |
+
+Library editing, automatic synchronization, encounter building, combat automation, stat calculation, campaign Markdown schema changes and physical card redesign are outside scope.
+
+## Share and card usability — approved 2026-12-15
+
+These requirements supersede earlier sidebar, device revocation/history and shared-card restoration requirements, including the recovery portions of G3.3 and EN-10. They describe approved behaviour pending delivery.
+
+### Share workspace and devices
+
+- **SHR-01** Give prepared cards and collections the available width without a permanent administration sidebar. Preserve campaign/session selection and card dimensions. Show compact LAN status at all times. Players (with player count) and settings each open in one action. Opening and closing administration preserves collection, filters and browsing position. The DM can distribute while LAN sharing is disabled.
+- **SHR-02** A Players dialog retains add, rename, deactivate/reactivate, pair, manage devices and delete player. Distinguish inactive players.
+- **SHR-03** Replace revocation with permanent individual device deletion. Confirm with player and device identity. Cancel changes nothing. On deletion invalidate the old credential immediately, remove the device and update the paired count. Other devices, players, cards and piles remain unchanged. Allow fresh pairing. Hide previously revoked devices.
+
+### Finding and tracking cards
+
+- **SHR-04** Prepared cards support immediate, combined case-insensitive partial title search and single type selection from the session, defaulting to all types. Show matching and total counts, Clear and a reset action for no matches. Preserve order and filters when sharing. Reset on session change.
+- **SHR-05** DM and player collections offer compact collapsible filters for partial title, available type, Handout/Inventory and hidden/revealed back, using only information available to that viewer. Combine filters across Unsorted and named piles. Indicate active filters even when collapsed. Preserve membership, order, ownership and disclosure. Switching collections resets collection filters independently of prepared filters.
+- **SHR-06** Show active card totals for Group and each player on DM destinations, including both modes and all piles regardless of filters. Distinguish inactive players and preserve New indicators. Update after distribution, claim, transfer, removal and withdrawal, including player actions.
+- **SHR-07** On each prepared card with active copies, show a DM-only copy count and let the DM inspect current recipients and quantities. Match the exact prepared origin and revision. Identical titles and older revisions do not count. Reflect claims and transfers, exclude removed/withdrawn copies and hide the indicator after the last copy leaves. Preserve results across restart and allow intentional duplicates.
+
+### Distribution and removal
+
+- **SHR-08** Present Handout (information to read) and Inventory (items that can be claimed or transferred) as two visible, directly selectable choices with an apparent selection. Require an explicit choice each time.
+- **SHR-09** Present Front only (default for every new distribution), Front and back, and Front, back and stats (only with stats) consistently. Preserve exact permitted preview, independent Details image access, withheld content protection, permanent reveals, explicit confirmation, changed-source review and duplicate-safe retry.
+- **SHR-10** Mark inactive recipients consistently and preserve eligibility. Default to the selected collection or the explicit drop destination. Label Group separately from its pile selection. Deliver personal shares to Unsorted.
+- **SHR-11** Remove Removed cards, all shared-card recovery actions, application restoration operations and recovery promises. Previously removed instances remain unrestorable. Internal history may remain.
+- **SHR-12** Confirm DM removal/withdrawal and player removal of personal Inventory with card, destination and irreversible consequence. Update counts and indicators. Preserve other copies and allow a fresh distribution from the prepared card.
+
+### Application-wide interactions
+
+- **UX-01** In both interfaces, dismiss action menus on outside click/tap, Escape (restore trigger focus), trigger toggle, action selection or opening another menu. Allow one independent menu at a time. Outside actions work on the first interaction. Preserve keyboard and touch operation. Exclude dialogs, content disclosures, readers and persistent panels.
+- **UX-02** Keep Flip fixed at the same top-right position on both faces regardless of other controls. Repeated activation requires no pointer movement. Preserve animation and disclosure.
+- **UX-03** Compact icon controls for Hide/Show text, Details and Flip have accessible names, tooltips, usable tablet targets and contrast over light and dark art. Reduce visible artwork obstruction and avoid covering titles, quotes, back text or stats. Preserve conditional Details, independent viewer state, event isolation from selection, expansion, dragging and movement, canonical geometry, typography and capacity. Check placement on real cards.
+- **UX-04** Apply to all full cards across Library, Write, Prepare, Play, Share, previews, player collections and expanded views. Leave thumbnails and catalogue rows unchanged.
+
+Excluded are enhanced success notifications, device naming/activity redesign, bulk sharing, changes to ownership or player permissions, physical card redesign, campaign source edits and changes to Writing, session or backup recovery.
+
+## Card lifecycle, Markdown synchronization and Share — approved 2026-12-15
+
+Read together with Share and card usability above. These requirements supersede conflicting earlier rules for frozen whole-card sessions, manual replacement, Draft/status presentation, immutable distributed content and SHR-07 exact-revision counting. All other SHR and UX requirements continue. Updating existing copies is distinct from bulk new distribution, which stays excluded. These are approved changes pending delivery.
+
+### One card per identity
+
+- **CARD-01** A persistent campaign card identity survives edits, renames and reimport across sessions. Different narrative versions require separate cards. Preserve existing associations. Equal titles never establish identity.
+- **CARD-02** Use card/document, Create, Save, Delete, Edit and In session in ordinary workflows. Remove Draft terminology, approval and replacement actions and routine revision numbers. Technical information may remain in advanced Details.
+- **CARD-03** Remove Draft, Current and Superseded status choices and workflow effects. Preserve compatible existing Markdown metadata on import/export. No canon management, archiving or user-managed version history.
+
+### Markdown as primary authoring environment
+
+- **MD-01–03** One primary Refresh Markdown action reads configured files and refreshes the Library. Retain the last good capture on failure and explain errors. Discover new documents without overwriting existing cards. Summarize counts and provide Review changes, searchable Markdown changes and Issues views with New, Markdown changed, Both changed, File missing and Conflict indicators. Leave unchanged cards uncluttered.
+- **MD-04–06** Update from Markdown in place without deletion. Compare changed fields visibly, including removals and long text. Show preserved data and affected sessions. Apply title, compatible type, summary, quote, tags, body and back text. Preserve additional metadata safeguards, identity, artwork, Details image, structured stats, membership, notes, arrangements and existing shared copies. Record accepted synchronization state.
+- **MD-07–08** Compare Markdown-managed fields on each side against the last accepted state. Application-only changes stay local. Offer direct import for external-only changes and recognize agreement. Divergent concurrent changes require document-level Use Markdown, Keep my card or Cancel. Keeping acknowledges the current file, preserves local content and detects subsequent changes without repeating the acknowledged difference.
+- **MD-09** Explicit multi-selection and Select all safe updates exclude unresolved conflicts from automatic selection. Confirm affected cards and session count. Report individual results. Each failed update leaves its card unchanged. Never silently skip or overwrite conflicting work.
+- **MD-10–11** Missing files leave cards usable. Recognize moves by unambiguous stable identity. Surface ambiguous identities for resolution. Never infer identity from names or titles. Preserve explicit export, recognize matching exports and never write campaign files during refresh or import.
+
+### Saving and live membership
+
+- **SAVE-01–03** Keep automatic saving with Saving, Saved and Save failed feedback. Preserve stale-write, campaign, upload, delayed-response and unsaved-edit protections. Safely finish pending edits or require resolution before comparison. Changed capture or saved card invalidates review. No manual publication step.
+- **SESSION-01–03** Each associated session, including active Play, uses the latest saved Library content automatically after saves and imports. Include document, metadata, back, artwork, Details and stats. Preserve membership, order, preparation notes, valid Scene links and active Scene, tabletop, Used, piles, Play notes and historical records.
+- **SESSION-04–06** Remove revision and approval management from Prepare. Adding an existing member offers navigation without duplication or movement. Removing membership affects only that session, with existing relationship and note safeguards.
+- **SESSION-07–08** Save incomplete content and show the latest saved data with clear issues and readable fallback. Never silently show an older revision. Block ineligible new sharing. Identify affected sessions and relationships and require confirmation before destructive type changes.
+
+### Independent shared copies
+
+- **SHARE-01–02** Distribute current Library content via the session. Subsequent edits never propagate automatically to copies. SHR-07 counts all active copies of the logical card across sessions by current recipient. Show outdated quantities and individual states based on meaningful shareable content. Ignore revision churn and document-only changes.
+- **SHARE-03–04** Let the DM review and explicitly update one, selected or all eligible outdated copies, or cancel. Preserve instance identity, recipient, ownership, mode, pile, order, permissions and lifecycle history. Never duplicate, reclaim or redistribute during update.
+- **SHARE-05–07** Preview the exact permitted content for each recipient. Preserve existing disclosure and independent Details image access. Never expose withheld or newly introduced stats without explicit reveal. Require new review after material concurrent changes including transfer or removal. Exclude terminal copies from counts and updates permanently.
+
+### Deletion, history and portability
+
+- **DELETE-01** Show dependencies and confirm Library deletion before removing associated memberships. Retain independent shared copies, external files and historical records. Remaining Markdown is discoverable for reimport.
+- **REC-01–03** Preserve historical notes, exports, backups and existing recovery archives. Export self-contained session content independent of live files. Link unambiguous existing whole-card associations to live cards. Preserve unmatched or ambiguous content and flag it for resolution. Imported archives retain their content until safe association. Never silently match by name or lose existing content in transition. Older same-campaign copies without reliable import evidence remain independent even when identities match. Offer explicit linking after review.
+
+Acceptance journeys include reviewing and importing multiple files once across all sessions, editing during Play without changing placement, explicitly correcting selected player copies under existing permissions, and using a separate card for a narrative variant. Automatic file watching, external writes, automatic overwrites, automatic conflict merging and automatic shared updates are excluded.

@@ -10,6 +10,7 @@ import { DraftStats, DraftStatEntry, DraftStatSection } from '../../api/generate
     <details>
       <summary>Stats (optional)</summary>
       <p>Back text and stats are independent. Values are authored; modifiers and saves are not calculated. Markdown export omits stats.</p>
+      <ng-content />
       @if (!value()) {
         <button type="button" (click)="statsChange.emit({})">Add stats</button>
       } @else {

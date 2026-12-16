@@ -123,7 +123,7 @@ class AuthoredLinkIntegrationTest : StringSpec({
         val target = associated(campaign)
         val origin = origin(campaign)
         val c = context!!
-        val approvals = c.getBean(SessionDrafts::class.java)
+        val approvals = HistoricalApprovals(c)
         approvals.retain(campaign, target.id, target.revision).isRight() shouldBe true
         val retained = approvals.retain(campaign, origin.id, origin.revision).getOrNull()!!
         retained.links.single().path shouldBe "target.md"
@@ -136,11 +136,15 @@ class AuthoredLinkIntegrationTest : StringSpec({
             AddLibraryCard(session.revision, "card:${d.card}", catalogue.capture, d.id, d.revision)).getOrNull()!!.session
         val before = preparation.view(campaign, session.id).getOrNull()!!
         before.items.last().source.links.single().target shouldBe "@${session.items.first().id}#repeat-1"
+        val historical = preparation.export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!
         save(target, target.fields.copy(body = "# Changed target"))
         approvals.retain(campaign, origin.id, origin.revision).getOrNull() shouldBe retained
-        preparation.view(campaign, session.id).getOrNull() shouldBe before
+        preparation.view(campaign, session.id).getOrNull()!!.items.last().source.links.single().unavailable shouldBe true
         val archive = preparation.export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!
-        val imported = preparation.import(campaign, archive).getOrNull()!!.sessions.single().id
+        val latest = preparation.import(campaign, archive).getOrNull()!!.sessions.single().id
+        preparation.open(campaign, latest).getOrNull()!!.items.first().markdown shouldBe "# Changed target"
+        preparation.view(campaign, latest).getOrNull()!!.items.last().source.links.single().target shouldBe null
+        val imported = preparation.import(campaign, historical).getOrNull()!!.sessions.single().id
         val restored = preparation.open(campaign, imported).getOrNull()!!
         preparation.view(campaign, imported).getOrNull()!!.items.last().source.links.single().target shouldBe "@${restored.items.first().id}#repeat-1"
         val recovery = c.getBean(RecoveryService::class.java)

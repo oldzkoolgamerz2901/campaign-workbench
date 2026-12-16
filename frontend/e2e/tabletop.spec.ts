@@ -168,7 +168,7 @@ test('P7 Library inspection and uncertain Add preserve piles, Scene, Used and gu
     expect(await (await request.get(`${f.endpoint}/play-notes`)).json()).toEqual(savedNotes);
     await mode(page, 'Library');
     await page.getByRole('button', { name: 'Extra item', exact: false }).click();
-    await expect(reader.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     const session = await (await request.get(f.endpoint)).json();
     const catalogue = await (await request.get(`${f.endpoint}/library`)).json();
     const entry = catalogue.entries.find(

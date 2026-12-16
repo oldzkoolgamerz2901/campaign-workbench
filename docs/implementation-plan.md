@@ -60,6 +60,23 @@ Final checks passed: **136 frontend tests in 16 files**, version agreement, DM p
 
 The isolated test backend was stopped after checks; the pre-existing smoke database and normal development services were retained. No backend code changes were made for this increment, and backend tests were not rerun. Physical devices, Safari, owner visual acceptance and formal verification remain unverified. Pre-existing working-tree changes were preserved; no commit was created.
 
+## Permanent player deletion — accepted architecture — 2026-12-15
+
+- Sharing owns the DM-only `DELETE /api/campaigns/{campaign}/sharing/players/{player}` endpoint. SharingController delegates to SharingService, which validates campaign membership and coordinates one transaction under the existing campaign lock. SharingStore and JdbcSharingStore own database cleanup. The player gateway continues to validate credentials through Sharing.
+- Select active and recoverable cards by campaign and current recipient. Delete their events, instances and unreferenced frozen content and artwork, personal piles, devices, invitations and the player. Preserve transferred instances and their history. Retain consumed distribution operation IDs through a migration so a delayed retry cannot recreate a deleted instance, including one originally sent to Group.
+- Explicit transactional cleanup keeps ownership and retry rules visible. Soft deletion would retain data intended for permanent removal. Broad database cascades would complicate protection of retry records and shared references.
+- Share uses the generated Angular client and existing roster menu and dialog conventions. Prevent duplicate submissions, switch to Group when deleting the selected player and refresh affected views. Keep deletion errors distinct from refresh errors after success.
+
+### PD1 — approved increment — 2026-12-15
+
+Deliver permanent player deletion end to end. Add the Sharing endpoint, transactional cleanup and distribution retry migration. Regenerate the Angular client, add confirmation and refresh behavior to Share, and update the user guide. Cover active and inactive players, credentials, cards and recovery, preserved transfers and campaign isolation, rollback, concurrent updates and retries in backend tests. Check cancellation, confirmation and reload in Chromium. Run affected backend tests, frontend tests, production builds and sharing journeys. Completion requires the accepted deletion criteria and passing developer checks with existing sharing behavior preserved.
+
+### PD1 implementation and developer evidence — 2026-12-15
+
+Implemented the DM deletion endpoint and Share confirmation under the existing campaign lock. V32 permits a null card reference on consumed distributions, retaining the original operation and request parameters to reject retries after deletion. The roster response immediately updates the selected collection, and the workspace ignores older pending roster reads. Updated the user guide.
+
+Developer checks passed on the working tree with its existing changes. All 65 Sharing and Gateway backend tests passed, including PD1 rollback, concurrent activation, claimed Group delivery retry, transferred cards and access checks. Built the backend jar, regenerated the Angular client from live Spring and checked version agreement. All 149 frontend tests and 15 Chromium sharing journeys passed, including cancellation, deletion, Group selection and reload. Both production builds passed with DM size and CommonJS warnings. Formal verification remains separate.
+
 ## Sharing gesture and Group organization follow-up — accepted architecture — 2026-10-27
 
 The owner approved this revised architecture after approving removal of Sharing card menus, pile/header refinements, hold feedback and player movement of Group cards. The owner approved the bounded increment; implementation and verification evidence are recorded below and in `docs/verification.md`. The subsequent player identity/status header requirements are also approved; the player component owns their presentation using existing identity/connection state.
@@ -1226,6 +1243,86 @@ Corrections: current archive-version assertions/duplicate-version fixtures were 
 
 No development database reset/operation, existing-card deletion, campaign edit, dependency addition or commit. Only isolated test databases received V30. Owned browser-test server/container/network stopped and removed; isolated CD5 test volume retained. Formal assessment is recorded in verification.md under the owner's existing authorization. Owner functional/visual acceptance, Safari and physical-tablet behavior remain separate.
 
+### CD5 follow-up — draft image uploads with structured stats
+
+The approved fix lets the shared multipart validator accept optional structured stats for front artwork and Details images. Both endpoints use the existing revisioned Writing save and stats limits. The HTTP regression test checks that stats survive both uploads and that an invalid ability leaves the revision, saved images and stats intact.
+
+Developer checks passed in `ArtworkLifecycleIntegrationTest` and `StructuredStatsIntegrationTest` (7 tests total), and `git diff --check` passed.
+
+## Enemy library and independent statistics visibility — approved architecture — 2026-12-14
+
+Scope and acceptance criteria [EN-01 through EN-12](product-specification.md#enemy-library-and-independent-statistics-visibility--approved-2026-12-14). These decisions supersede CD5's coupling of stats disclosure to back disclosure.
+
+### Writing
+
+- **EN-A1** Writing owns the shared read-only catalogue as authoring material. Keep it outside campaign capture, source associations, player APIs and player assets. No separate business module or catalogue database.
+- **EN-A2** Gradle packages enemy Markdown from `docs/Enemies/` as backend resources, excluding the index and scans. A Writing adapter uses existing CommonMark and table support to construct an immutable catalogue once. This avoids runtime repository paths and a separate generation pipeline. Updates require rebuilding. Validate the whole catalogue in tests. Report catalogue failures without disabling ordinary Writing.
+- **EN-A3** Each definition has a deterministic unique identifier derived from group and heading, a name and valid `DraftStats`. Preserve authored mechanics and section order. Use complete named plain text when dedicated spellcasting fields would lose instructions. Reject ambiguous mechanical content. Copies retain no catalogue link.
+- **EN-A4** Extend existing draft creation with optional enemy selection. Resolve and validate an NPC selection before storing the populated initial draft in one transaction. Retain campaign and draft limits. A failed operation leaves no blank draft.
+- **EN-A5** For an existing NPC, retrieve the selected stats and apply one local stats-only edit after any required confirmation. Guard against stale responses and newer edits. Keep ordinary revisioned save and conflict handling.
+- **EN-A6** Both entry points use one name-only picker in Write. Filter names locally. The workspace owns the action. Use DM-only list and lookup operations and the generated Angular client.
+
+### Sharing
+
+- **EN-A7** Sharing owns three ordered per-instance states, front only, back revealed and stats revealed. Validate initial distribution against frozen content and include disclosure in retry identity. Later reveals advance one step, are idempotent on repetition and never regress. Require stats for the final state. DM controls show applicable choices and current state.
+- **EN-A8** Map the domain state to existing `back_revealed` and a new `stats_revealed` flag defaulting to false. A Flyway constraint requires a revealed back for revealed stats. Retain disclosure on the same instance across lifecycle operations. No historical content conversion.
+- **EN-A9** Centralize player filtering in Sharing before both serialization and layout. Withhold stats and any indication of their presence until explicitly revealed. Keep full disclosure information DM-only. Preserve existing Details image access.
+- **EN-A10** Reuse existing draft stats, preparation snapshots, card rendering, recovery and campaign Markdown representations. Keep full frozen content independent of the disclosure state of each shared copy.
+
+### Approved implementation plan — 2026-12-14
+
+Review each increment separately in numerical order. EN2 depends on EN1 and EN3 on EN2. EN4 is independent of import and EN5 depends on EN4. Until disclosure changes land, revealing a back also reveals imported stats. Record developer checks and deviations here per increment. Formal verification of EN-01 through EN-12 remains separate.
+
+#### EN1 — Enemy catalogue and Markdown extraction
+
+**Scope (EN-01, EN-07, EN-12 at extraction level).** Configure `backend/build.gradle.kts`, Writing application values and catalogue access, a Writing Markdown adapter, `WritingConfiguration.kt` and backend tests. Package only enemy Markdown, excluding indexes and scans. Build the immutable catalogue once with existing CommonMark table support. Keep the source files, HTTP API, database, UI and Sharing unchanged.
+
+**Completion and developer checks.** Match all 181 source blocks to unique deterministic IDs. Check each definition against `DraftStats.valid()`, core values, six complete abilities and source section and entry coverage. Assert actual mechanics including nested spells, exceptions, dice, recharge and legendary actions using Goblin Minion, Bandit Captain, Mage, Archmage, Shadow Dragon, Ancient Red Dragon, Unicorn, mercenaries and animals. Exercise malformed or ambiguous input and duplicate IDs, with useful diagnostics and ordinary Writing still available. Run extraction, Writing and architecture tests. Build the boot JAR and check catalogue access away from the repository and exclusion of scans and indexes.
+
+**EN1 delivery and developer checks — 2026-12-14.** Writing loads an immutable catalogue on first access and caches success or failure. Gradle packages the 52 enemy Markdown documents. The CommonMark adapter retains casting rules and frequency lists as named plain-text entries, preserves numbered sub-actions and legendary rules, and omits scan references and transcription markers. Updating content requires rebuilding the backend.
+
+`EnemyCatalogueTest` checked 181 unique definitions against source fields, grids, section order and named entry text, plus representative mechanics and invalid input. The Gradle selection covering the catalogue, Writing, architecture, structured stats and artwork passed 28 tests across nine suites with no skips. A separate Spring Boot loader check from a temporary directory loaded 181 entries from the copied boot JAR and confirmed its enemy resources contain only the 52 Markdown documents. Whitespace checks passed. This evidence covers extraction and packaging only. HTTP access, user workflows and formal verification remain separate.
+
+#### EN2 — Enemy retrieval and NPC creation
+
+**Scope (EN-01, EN-03, EN-06, EN-12).** Add DM-only list and lookup operations and optional enemy selection to draft creation in the Writing API, controller, service and configuration. Regenerate the Angular client from OpenAPI. Resolve and validate the enemy and NPC type before persisting one complete initial draft.
+
+**Completion and developer checks.** Verify all 181 names and IDs, lookup fidelity, empty non-imported fields, campaign and draft limits, independent copies and reload. Invalid requests leave no draft. Exercise ordinary and template creation, player gateway exclusion, module boundaries and backend integration tests.
+
+**EN2 delivery and developer checks — 2026-12-14.** Writing exposes `listEnemies` and `getEnemyStats` under the campaign's DM-only drafts routes. The optional `enemyId` on `createDraft` requires NPC type with templates disabled. Writing resolves the selection and validates the initial fields before the single store operation. No enemy link is persisted.
+
+`WritingIntegrationTest` exercised all 181 list entries, Ancient Red Dragon lookup, complete revision-zero creation, empty authored fields, independent edits and reload, missing campaign and enemy, incompatible creation options, no partial writes and the 1,000-draft limit. Existing manual and template paths passed. Gradle built the boot JAR and passed 43 tests across 11 selected suites with no skips, covering the catalogue, Writing, structured stats, artwork, architecture and gateway. The LAN connector denied all 104 private OpenAPI operations. Regenerated the Angular client from an isolated running backend, checked the generated signatures and passed the app TypeScript no-emit check and `git diff --check`. Picker and browser workflows remain in EN3.
+
+#### EN3 — Write integration
+
+**Scope (EN-01 through EN-07, EN-11, EN-12).** Add one reusable picker to the Writing workspace and NPC stats editor. Use Writing state for creation and stats-only edits. Cover both paths in frontend unit tests and Playwright.
+
+**Completion and developer checks.** Verify alphabetical name-only results, partial case-insensitive search, direct selection, NPC-only loading, replacement confirmation, cancellation, failure and stale responses after navigation or edits. Preserve non-stat fields and unsaved content. Exercise manual editing, save, reopen, preparation, recovery and complete Archmage and Ancient Red Dragon Details. Run relevant backend checks, frontend tests, browser journeys and the DM build.
+
+**EN3 delivery and developer checks — 2026-12-14.** Write uses one searchable name-only dialog for both workflows. Creating an NPC opens the Card tab. Existing NPCs use a confirmed stats-only edit with normal autosave. The editor ignores late responses after a draft change or newer edits. Cancellation and failed lookup preserve content.
+
+Both enemy Chromium journeys passed, including 181 choices, mixed-case partial search, cancellation, replacement, an empty title, failure and retry, editing, reload, dense Details, frozen preparation and Writing archive restore. The selected backend checks passed 15/15, frontend tests passed 149/149, TypeScript and the DM build passed with build warnings about budgets and CommonJS dependencies. The broader Chromium selection passed 11/12. The existing `writing.spec.ts:6` journey failed at line 23 because the Markdown body was outside the default viewport. At 1280×1000 it passed the save assertion but stopped at line 49 expecting summary text on the card preview. Both failures reproduced with the frontend from commit `8316a64` against the same backend version. The rest of that journey remains unverified. No existing test expectations or unrelated layouts changed. Revealing a back still reveals stats pending EN4 and EN5.
+
+#### EN4 — Independent disclosure backend
+
+**Scope (EN-08 through EN-11).** Update Sharing disclosure domain, API, distribution, lifecycle, player filtering, collection layout, controllers and persistence. Add the constrained stats flag through Flyway. Include initial visibility in retry identity. Regenerate the Angular client. Update tests that currently expect Reveal back to disclose stats.
+
+**Completion and developer checks.** Test schema upgrade and constraints, all initial choices, progressive and repeated reveals, invalid transitions and conflicting retries. Compare player responses and layouts for hidden versus absent stats. Confirm explicit reveal on the same instance and disclosure retention through claim, transfer, piles, removal and restoration. Exercise image access, cards without stats, gateway, module boundaries and sharing integration tests.
+
+**EN4 delivery and developer checks — 2026-12-14.** Sharing validates initial `revealStats` against the frozen content and `revealBack`, including both in retry identity. V31 defaults `stats_revealed` to false and enforces the back prerequisite. The DM-only `revealSharedCardStats` operation advances the same active instance permanently. Player filtering removes the DM-only `statsRevealed` flag and any withheld stats before serialization and layout. The Sharing contract now reflects EN-08 through EN-11. The updated backend requires a separate stats reveal. DM interface controls remain in EN5.
+
+The boot JAR and 75 selected backend tests in 11 suites passed with no skips. `SharingDisclosureUpgradeTest` exercised the V31 default and constraint. `SharingDistributionIntegrationTest` compared absent and hidden stats, checked concurrent and repeated reveals, rollback of permission and history, changed retry intent, placement, claim, transfer and recovery. `StructuredStatsIntegrationTest` checked frozen values through restart. Image, gateway and architecture checks passed, including denial of all 105 private OpenAPI operations on the LAN connector. Regenerated the Angular client from the running backend. DM TypeScript, player build, six Chromium distribution, lifecycle and structured stats journeys, and whitespace checks passed. The staged disclosure journey used the DM API to reveal stats and the tablet view to check the result. Only isolated databases received V31 during these checks.
+
+#### EN5 — Sharing controls and player experience
+
+**Scope (EN-08 through EN-11).** Update Share workspace, shared-card tray and applicable DM controls, generated client integration, player presentation checks, structured stats and sharing browser journeys, and the user guide for both capabilities.
+
+**Completion and developer checks.** Confirm the DM can see the current state, choose all applicable initial states and reveal progressively. Verify two choices remain for cards without stats. Exercise manual and imported stats, unchanged instance identity and placement, and no player indication of withheld stats before explicit reveal. Run relevant backend and frontend tests, desktop and tablet browser journeys and DM and player production builds.
+
+**EN5 delivery and developer checks — 2026-12-14.** Share card now previews the selected player visibility and locks it for delivery retries. Cards without stats keep the existing checkbox. DM tray, pile and expanded views show the applicable permanent reveal action. Cards with stats also show current player visibility, including in Removed cards. The player layout cache distinguishes a revealed back from newly received stats using only permitted content. The user guide covers both enemy workflows and disclosure.
+
+`enemy-sharing.spec.ts` exercised independent Archmage copies, full and back-only previews, interrupted delivery and retry, player payloads and Details. `structured-stats.spec.ts` exercised manually authored stats, front-only distribution, both DM confirmations, cancellation, expanded-card controls, same-instance identity and live tablet refresh without a reload. All 19 selected Chromium journeys passed across enemy, sharing, structured stats, card back and Details image suites. All 149 frontend tests and 81 selected backend tests in 13 suites passed. TypeScript, boot JAR, DM and player production builds and whitespace checks passed. The DM build reported size budget and CommonJS warnings. Browser checks used an isolated database and Chromium touch emulation. The earlier EN3 Writing journey limitation remains outside this selection. Formal verification, physical devices and Safari remain unassessed.
+
 ## SBCE-P1 — Writing Save Draft contract pilot — approved architecture and implementation increment — 2026-11-13
 
 **Approval:** CC1–CC11 approved; architecture AD1–AD8 and bounded Phase 5 implementation SBCE-P1 authorized. Formal verification and wider rollout are **not authorized**. The experiment preserves existing app behaviour and phase gates.
@@ -1245,3 +1342,158 @@ No development database reset/operation, existing-card deletion, campaign edit, 
 **Evaluation:** The fixed baseline is `dd88518d22daac4601e6da8618b5be6c478de00b`. Read-only baseline findings are not independent A/B agent runs. See `docs/sbce-p1-evaluation.md` for scenarios, evidence, incomplete coverage, and comparison conditions. Never claim performance gains without isolated comparable executions.
 
 **Completion:** Contract and approved provenance discoverable; stable trace IDs; gaps explicit; no changes outside authorized scope; developer checks and limitations recorded. Stop after Phase 5 handover; separate formal verification only by later authorization.
+
+## Share and card usability — accepted architecture, 2026-12-15
+
+Scope follows SHR-01–12 and UX-01–04 in the product specification. Increment planning remains open.
+
+- ShareWorkspace coordinates campaign/session, collection, refresh and commands. Extract player management with pairing, LAN settings, prepared browsing and distribution review into focused Angular components with local interaction state. Keep signals, generated clients, existing disclosure and confirmation checks. DM distribution remains independent of LAN availability.
+- Sharing derives a DM-only overview of active copies grouped by current recipient, plus per-item counts by exact frozen origin and revision. Use an aggregate query over existing data and a lightweight batch of current identities via Preparation's public API. Avoid persisted counters, loading every collection or fetching images. Earlier revisions still contribute to collection totals. Refresh with existing two-second polling and after successful mutations. Keep provenance out of player responses.
+- Filter prepared cards locally. Share collection filters and SharedCardTray across DM and player clients using each viewer's authorized projection. Separate visible matches and filtered cycling from full membership, stored order and identity-based move commands to preserve hidden cards.
+- Sharing physically deletes a selected device scoped to campaign and player. Separate creation from update-only last-seen writes so concurrent activity cannot recreate credentials. Historical revoked records remain inaccessible and hidden. Retain transaction and authorization boundaries.
+- Remove restoration and recovery listing across UI, generated clients, API and application services. Discarded and withdrawn states remain terminal. Retain history and operation identity for safe retries. Fresh distribution creates a separate instance.
+- Use an opt-in Angular action-menu directive and application-scoped coordinator for outside dismissal, focus and exclusivity. Preserve compliant native/Material controls and ordinary disclosures.
+- PlayingCard owns compact accessible controls with a fixed top-right Flip anchor. Validate placement against dense canonical layouts and touch targets, allowing edge placement if needed. Preserve renderer geometry, typography and viewer state. Extend the presentation contract and tests with the relevant increment.
+
+No new frameworks, synchronization infrastructure or tables are anticipated. Existing DM and player API boundaries remain in force.
+
+## Combined card lifecycle and Share — accepted architecture, 2026-12-15
+
+The owner approved A1–A16 with eight refinements. This section governs the combined Card lifecycle, Markdown synchronization and Share requirements and the preceding Share and card usability requirements. It replaces conflicting earlier decisions on approval, session freezing, revision-specific distribution tracking, immutable shared content, Preparation-only content access and schema scope. Retain the preceding Share architecture for unaffected behaviour. Implementation increments require separate approval.
+
+### Ownership and dependencies
+
+- **A1–A3, refinements 1–3 and 7.** Writing is the Cards bounded context. Keep the physical package, existing working record IDs, logical campaign card IDs and optimistic save revisions. Present cards/documents without status management, approval or routine technical revisions. Preserve compatible Markdown metadata, manual export, retained history and recovery. No second Library owner or wholesale rename.
+- Sources owns external capture, parsing and encoding. Writing owns the current card, artwork, statistics, source association and imports. Preparation owns ordered membership, notes and Scene relationships. Playthroughs owns runtime placements and notes. Sharing owns independent instances, content, disclosure and ownership. Session Archives coordinates portable snapshots.
+- Keep independent business representations for captured document, current card, session member and distributed copy. Use focused immutable public module data. Move deterministic comparison, membership and disclosure rules into their owning domains. In affected models remove dependencies on serialization or API-specific types, including statistics. Keep orchestration in application services, persistence and HTTP in adapters. Retain Modulith and ArchUnit checks. Avoid generic repositories, a common domain model and new framework layers.
+
+### Markdown synchronization and saving
+
+- **A4–A5.** Refresh captures files and updates discovery without overwriting existing cards. Writing compares the current external and application values with two independently acknowledged, versioned fingerprints of Markdown-managed content. Normalize equivalent representations, preserve meaningful body formatting, removals, additional metadata and original evidence. Exclude application-only media and stats. Identity conflicts, missing files and new documents are discovery concerns. Equal content and recognized exports need no update. Keep my card acknowledges both current values independently.
+- Writing owns safe review, document-level conflict decisions and bulk results. Revalidate campaign, association, capture, working identity, revision and review state at mutation time. Commit each selected card and its baseline atomically, preserving IDs, images, stats and unrelated edits. Report individual failures. Preserve save-draft rules for incomplete content, concurrency, retries and pending local work. No filesystem watcher, external writes or automatic merge.
+
+### Live sessions and consequential changes
+
+- **A6–A9, refinements 2, 4 and 6.** A live session member stores stable session item identity and logical card reference, position and notes. Preparation resolves current cards in batches through Writing's public API. Play consumes the composed session. Preserve session item IDs across content changes. Avoid autosave fan-out, ordinary approval, retained revisions and media copying on Add. Resolve current links for live reading and preserve historical evidence independently.
+- Keep content revisions separate from membership/notes and Play arrangement revisions. Refresh affected views after mutations and on navigation/focus. Use lightweight checks for active workspaces that must see concurrent changes, sharing existing polling where appropriate. Preserve selection, readers, notes and arrangement. Avoid duplicate timers and messaging infrastructure.
+- Derive readiness from current content. Incomplete saves remain readable with issues and fallback in live sessions. Keep new membership and distribution eligibility checks separate. Never substitute stale prepared content for an incomplete live card.
+- Limit cross-module coordination to deletion and destructive type changes, including imports. Preview dependencies and active Scene effects, revalidate and commit confirmed changes in a campaign transaction. Writing and Preparation mutate their own data. Reuse PlayWorkspace reconciliation for runtime placement. Keep dependencies acyclic with a narrow coordinator above the owners where required. No general lifecycle service or direct mutation bypass.
+
+### Independent distribution
+
+- **A10–A12, refinements 5 and 6.** Preparation establishes membership for new distribution. Sharing reads current shareable content directly through Writing's public API and owns permitted projections. Existing copies can update independently of original session membership. Missing or ambiguous origins leave copies independently usable without unsafe updates.
+- The DM overview aggregates all active copies of the campaign card across sessions by current recipient, including outdated counts. Compare meaningful shareable fields and both image identities using Sharing-owned comparison rules. Exclude document-only edits, revision churn and session data. Preserve historical retry fingerprints. Avoid reading image binaries or every collection during polling.
+- Review one, selected or all eligible copies with exact permitted previews. Atomically recheck the selected set, source content, recipients, lifecycle and disclosure. Material changes require renewed review. Replace the content snapshot in place, preserving instance ID, ownership, mode, placement, history and permissions. Keep updates retry-safe. Prefer existing identity and state checks to another revision counter unless needed to detect conflicting changes. Terminal copies remain excluded.
+- Preserve the server-side player projection on every read, layout and mutation. Newly introduced or reintroduced stats require explicit reveal. Hidden stats leave no player-visible evidence. Keep Details image access independent. Use content-aware artwork keys for DM and player views. Keep initial distribution separate from explicit updates.
+
+### Presentation, migration and compatibility
+
+- **A13 and A16, refinement 6.** Retain the preceding Share component boundaries, device deletion, terminal removal, filters, menu directive and PlayingCard controls. Add focused Markdown review and selection to Library and a separate shared-copy update dialog. Reuse preview and filter controls where behaviour agrees. Use existing Angular signals, generated clients, HTTP, Kotlin/Spring, PostgreSQL and Flyway. No global state framework or per-control service layer.
+- **A14–A15, refinement 8.** Use additive migrations for synchronization baselines, membership and distribution identity/content evidence as needed. Derive legacy baselines only from trustworthy evidence. Otherwise require review. Convert unambiguous whole-card associations to live membership while retaining original evidence and preserving placement. Keep unmatched, ambiguous, section and independent archive content readable and identify unresolved links. Never guess by title or filename. Preserve independent shared content and permissions.
+- Materialize self-contained current content at session export, including images, quotes, stats and link evidence. Preserve compatible historical readers, Writing recovery, Play history and retained exports. Imported content stays readable until safely associated. Retire obsolete production paths as their replacements land. Keep compatibility readers separate from ordinary live workflows.
+- Align the affected Writing, Preparation, Sharing, Session Archives and PlayingCard contracts and assertion coverage during their authorized increments. In particular PCP-R1.1–R1.2 previously assumed frozen live quotes and SCP-R1–R4 require explicit update and retry semantics. Existing unrelated guarantees continue.
+
+## Combined card lifecycle and Share — approved roadmap, 2026-12-15
+
+| Stage | Increment | Completion |
+|---|---|---|
+| Markdown | C1 | Persist synchronization evidence, distinguish external, local and conflicting changes and expose comparison state. |
+| | C2 | Review differences and update one existing card or keep it, protecting local fields and rejecting stale reviews. |
+| | C3 | Unify refresh, summarize changes, filter issues and confirm safe bulk imports with individual results. |
+| Live sessions | C4 | Resolve current content in batches through stable member identities with independent revisions and retained legacy support. |
+| | C5 | Refresh Prepare and Play in place, including incomplete content fallback and arrangement preservation. |
+| | C6 | Confirm deletion and destructive type changes across affected sessions. Protect references before enabling ordinary live use. |
+| Compatibility | C7 | Migrate unambiguous membership, retain unmatched content and prove self-contained archives and recovery. |
+| | C8 | Retire obsolete approval, replacement, copying and status workflows while preserving historical readers. |
+| Distribution | C9 | Count active copies across sessions, show recipients and detect meaningful outdated content. |
+| | C10 | Review and update copies in place under existing permissions with stale-state protection and image refresh. |
+| Share UX | C11 | Move administration into dialogs, delete devices safely and retire shared restoration. |
+| | C12 | Expand workspace and deliver search, filters, counts and distribution controls for applicable viewers. |
+| General UX | C13 | Dismiss action menus consistently with pointer, touch and keyboard while preserving disclosures. |
+| | C14 | Fix Flip position and compact controls across full cards while preserving layout and accessibility. |
+
+### C1 — Markdown synchronization foundation
+
+MD-01, MD-03, MD-05, MD-07, MD-08 and MD-10–11 cover detection and baseline handling here. Extend Writing's association persistence additively, reuse Sources decoding, compare managed fields in the domain, expose Library state and regenerate the client. Preserve original evidence, application-only fields, editing and existing recovery wire formats. Review actions and card replacement belong to C2. No campaign writes, session changes or sharing changes.
+
+Developer checks cover unchanged, external-only, local-only, convergent and divergent edits, excluded artwork, statistics and Details images, missing/moved files, identity conflict, uncertain legacy evidence, matching exports, restart, campaign isolation and historical recovery. Use focused Kotlin checks, integration and architecture tests, then generated-client compilation. Later increments add browser journeys for import through active Play, preserving app-only fields, conflicts, migration and disclosure-safe distribution. Formal verification remains separate.
+
+### C1 — implementation and developer checks, 2026-12-15
+
+Writing compares decoded title, type, summary, quote, back text, body and ordered tags with normalized line endings and length-delimited SHA-256 inputs. V33 adds nullable paired fingerprints and a comparison version to existing associations. The original source evidence and historical recovery format remain unchanged. Associated creation records both values. Catalogue reads under the campaign lock retain evidence of agreement or reconstruct a missing baseline from a matching retained origin or exact associated export. Unsupported input or unproven differences require review. No card content is rewritten by refresh. LibrarySourceState exposes syncState alongside the existing state for compatibility. NEW denotes a captured source without a working card.
+
+MarkdownSynchronizationTest covers independent acknowledged values, convergence, field boundaries and line endings. CardLibraryIntegrationTest covers the refresh boundary, application-only edits, drift on both sides, restart, moves, missing files, untrusted UUID matches, collisions, campaign isolation, legacy origin/export reconstruction and HTTP responses. The legacy baseline tests use null evidence on migrated rows. Existing WritingIntegrationTest and WritingRecoveryIntegrationTest cover save and archive regressions.
+
+Developer checks passed on the working tree: 15 focused comparison/Library tests, full backend suite (190 tests, 41 suites, zero skips or failures, including architecture and PostgreSQL migration/startup), generated Angular client from SetupIntegrationTest Spring OpenAPI, 149 frontend unit tests, DM and player production builds, and whitespace checks. DM build reported bundle/style budgets and CommonJS warnings. No browser journey, real campaign migration or formal verification was performed. C2 owns the review, acknowledgement and replacement actions.
+
+### C2 — individual Markdown updates
+
+MD-04–08, MD-10–11 and SAVE-03. Provide review of one associated card in Library, compare Markdown fields and removals, show retained application content and session usage, and apply Update from Markdown or Keep my card explicitly. Writing must validate the exact association, capture, working identity, revision and comparison state under the campaign lock. Preserve identity, media, stats, external files and retained history. Coordinate pending edits and reject stale decisions. Check both choices, cancellation, conflict races, recovery and browser behaviour. Existing prepared and distributed copies remain independent until their respective increments. Bulk actions and refresh redesign belong to C3.
+
+### C2 — implementation and developer checks, 2026-12-15
+
+Library presents Review changes for an associated card with incoming changes, divergent edits or a missing baseline. The dialog compares changed fields with explicit removals, expandable long text and session usage from a read-only Preparation query. Write flushes pending work before review and confirmation and accepts results only into a compatible clean editor. The first Chromium run exposed the stale source-only reader after Add. Review now locates the current association by catalogue key while guarding existing working identity.
+
+Writing resolves both sides under the campaign lock on review and decision. It verifies capture, path, card, working ID, revision, conflict status and comparison state. Update applies only the seven managed fields and advances the working revision. Keep records independent fingerprints without modifying the saved card. Both decisions retain the original source evidence, metadata envelope and application fields. Unsafe decoding blocks replacement. Existing session and shared copies stay unchanged.
+
+Developer checks passed on the working tree. CardLibraryIntegrationTest covers preservation, portable recovery, restart after Keep, conflicting review, invalid input and stale requests. All 193 backend tests in 41 suites passed with zero skips, including architecture and gateway checks. Regenerated the Angular client from Spring OpenAPI. All 152 frontend tests in 18 files, both builds, whitespace checks and 10 Chromium Library journeys passed using isolated test data. The wider browser run logged one AsyncRequestNotUsableException without request details. Three additional isolated C2 journeys passed with zero server errors. Cause unconfirmed. Existing DM bundle/style budget and CommonJS warnings remain. Browser coverage used temporary campaigns. Formal verification remains separate.
+
+### C2 — V-C2-01 corrective implementation and developer checks, 2026-12-15
+
+Library now disables Refresh sources and Reload selected document while either operation runs. UnifiedLibraryState guards both entry points through the catalogue and reader requests and releases the guard on completion, failure or early return. Explicit reload and genuine capture mismatch checks remain intact. No backend or Save Draft behaviour changed.
+
+The new state test reproduced three catalogue calls instead of one before the fix. It now covers both operation orders. The Draft precedence browser journey holds the refresh request open, checks that reload is disabled, then confirms the newer saved revision appears after explicit reload. All 153 frontend tests passed. Draft precedence, navigation and C2 review each passed three Chromium runs against isolated data. The DM production build passed on retry outside the sandbox with existing budget and CommonJS warnings. Whitespace checks passed. Three HttpMessageNotWritableException entries recurred during the browser run. Their cause remains unresolved.
+
+### C3 — Markdown refresh and bulk updates, 2026-12-16
+
+MD-01–03, MD-09 and the discovery safeguards in MD-10–11. Library has one primary Refresh Markdown action. Reload catalogue remains available on error. Refresh reports campaign-wide counts even with an active Library search. Review changes opens searchable Markdown changes and Issues lists. New means a captured document without an associated working card. Existing Sources publication preserves the last good capture on scan failure.
+
+Writing determines eligibility and rechecks every selected card under the campaign lock. Only external-only, same-type replacements within import and working limits qualify. Type changes remain individual review decisions. The UI adds matching safe selections across searches, lists all selected cards for confirmation, checks pending Writing edits and queries Preparation for distinct session usage. The client sends up to ten selections per request to bound response size. Each card and its baseline commit in a separate transaction. The UI reports individual rejections, distinguishes unknown results from unattempted cards after transport failures and reloads the catalogue. Explicit individual review, retained history, Save Draft rules and independent session and shared copies remain unchanged.
+
+Developer checks passed on the working tree. Spring OpenAPI client regenerated. All 194 backend tests in 41 suites, 155 frontend tests in 19 files, version agreement, both builds and whitespace checks passed. The mixed batch test exercised stale, conflicting and type-changing cards between successful updates. Browser checks exposed Escape cancellation and two test timing or selector issues. Fixed Escape handling, scoped search measurements and waited for selected reader content. Both affected journeys passed three repeats each. The final Chromium run passed all 13 Library and UX-C3/C5 journeys with isolated data. Existing budget and CommonJS warnings remain. Browser runs also logged intermittent response-write exceptions as in C2.
+
+### C4 — current session content, 2026-12-16
+
+SESSION-01–03 and SESSION-07 cover the read foundation here. V34 adds an optional logical Library card ID to ordered Preparation items. Whole-card additions and explicit replacements record the ID alongside retained evidence. Existing rows, sections and imports remain independent. Session saves retain the references through reordering and note edits. No migration infers identity from titles, paths or imported provenance.
+
+The DM endpoint `GET /api/campaigns/{campaign}/sessions/{id}/library/current` exposes the CurrentSessions read under the campaign lock. Preparation supplies ordered members, item IDs, notes, Scene links and the session revision. Writing resolves distinct logical IDs in one batch, with separate working IDs and revisions, fields, stats, both image descriptors, readiness, issues, anchors and current links. Sources indexes link targets once per batch. A current incomplete save stays current. Unresolved references and independent retained members carry readable historical content with distinct states. Session reads do not approve revisions, copy images, acknowledge Markdown changes or change Play placement.
+
+The existing Add and replacement paths still produce compatibility snapshots. The established Prepare and Play screens, distribution and export still use those copies. C5 covers in-place presentation, C6 protects destructive changes before ordinary live use, and C7–C8 cover migration, export and retirement of obsolete workflows. Current reads use a campaign-wide identity and link index. They are intended for composition, not frequent polling.
+
+Developer checks passed on the working tree. All 197 backend tests in 41 suites, 155 frontend tests in 19 files, version agreement, both builds and whitespace checks passed. Regenerated the Angular client from Spring OpenAPI. SessionLibraryIntegrationTest covers batch deduplication, separate content, membership and Play revisions, current links, notes and order, artwork, Details image, stats, incomplete saves, explicit import across sessions, restart, unavailable and retained content, campaign isolation and HTTP. Updated PCP-R1.1–R1.3 and quote traceability. Existing build warnings remain.
+
+### C5 — live Prepare and Play presentation, 2026-12-16
+
+C4 was accepted. C5 covers SESSION-01–03 and the live reading part of SESSION-07. Render current documents in Preparation with checked links to session members. Overlay current fields, image descriptors and readiness by member ID in SessionState. Keep the editable session, selection, notes, historical readers and Play workspace independent. Use current artwork and Details endpoints, explicitly flag unresolved references and show incomplete saved fields with issues and a readable title fallback.
+
+Refresh on navigation, focus and membership commands. A visible workspace checks a campaign digest of ordered working IDs and revisions every four seconds, so saves and imports in another tab can refresh the reader. This scans campaign IDs and revisions and may refresh after unrelated saves, avoiding document and layout work on unchanged polls. Ignore superseded responses and report unavailable or mismatched content. Distribution, destructive changes, old membership migration and archive materialization remain separate increments.
+
+Developer checks passed on the working tree. Regenerated the Angular client from Spring OpenAPI. All 197 backend and 156 frontend tests passed, including current link rendering, revision changes, stale response rejection and local notes. The DM build, version agreement and whitespace checks passed. Chromium journeys covered mixed live and retained items, active Play updates, unchanged session and workspace data, incomplete saves, quotes, stats, card backs, artwork removal and retained archive recovery. Corrected the artwork assertion to distinguish the visible card from the hidden pile dialog. Existing build warnings remain.
+
+### C6 — confirmed card deletion and consequential type changes, 2026-12-16
+
+C5 was accepted. C6 covers DELETE-01, SESSION-08 and the consequential changes in MD-04–06 and SAVE-01–03. Writing validates campaign and saved revision before asking Preparation for effects under the campaign lock. Preparation looks up memberships by logical ID, calculates affected edges, and uses a narrow Playthroughs port for active Scene inspection and workspace reconciliation. These two ports avoid a module cycle. Only existing workspaces participate. Scene eligibility uses a current type projection while retained metadata stays intact.
+
+An unconfirmed destructive command returns a conflict with the affected sessions, notes count for deletion, named links, active Scene effects and a digest. The client can resubmit the reviewed command once after confirmation. The server checks current dependencies and revisions again. Deletion removes all linked occurrences, their notes and incident links. Changing away from Scene removes outgoing links and returns an active Scene to Session Cards, preserving membership and incoming links. Ordinary saves, multipart edits and individual Markdown updates share this guard. Bulk update continues to exclude changed types. The existing named deletion prompt still protects unsaved work before dependency review.
+
+Updated WSD-R1.3 and its evidence, the guide and the generated client. Developer checks passed 199 backend tests in 41 suites, 158 frontend tests in 19 files, DM build, version agreement and whitespace checks. Ten affected Chromium journeys passed across focused runs. Updated earlier frozen-membership assertions for DELETE-01, retaining coverage of historical recovery, missing references and reimport. A strict multipart metadata allowlist initially rejected the optional confirmation field and was corrected. C7 archive materialization and legacy association, C8 cleanup and subsequent distribution work remain separate.
+
+### C7 — legacy membership review and portable session content, 2026-12-16
+
+C6 was accepted. For REC-01–03 the owner chose review for uncertain matches. V34 already identifies explicit membership. Earlier rows cannot prove whether they came from same-campaign imports. V35 preserves all rows and records subsequent reviewed links. Preparation proposes only available, ready same-campaign whole-card identities of the same type. The session command rechecks both revisions and draft ID under the campaign lock, preserving the original evidence, placement and notes. Library usage, additions and replacement consider explicit memberships only. Unmatched copies remain readable.
+
+Session export resolves distinct linked cards together and stages originals under the campaign lock. Unchanged local approvals with identical link evidence and independent items retain their stored representation. Reviewed links always materialize current fields because imported evidence cannot attest to a local revision. The v15 saved form carries body, metadata, checked links, stats and media without claiming approval. Incomplete saves can retain blank titles and paths. Supported v10–14 readers keep their validation. Existing manifest and retained text size guards remain. Updated SAP-R1.1 and its trace, the guide and the generated client.
+
+Developer checks passed 201 backend and 158 frontend tests, the DM build, version agreement and whitespace checks. Chromium passed the 16 Prepare, recovery and Library checks plus artwork removal and restoration. Checks cover declined and confirmed linking, stale revision rejection, cross-campaign isolation, changed link targets, unchanged historical archives and both image roles. Formal assessment follows separately.
+
+### C7 correction — Play pile alignment, 2026-12-16
+
+The cover status now sits below the pile drop area. It keeps its visible label, status role and explanatory tooltip. Other card locations share the same status template. Both runtime pile panels stretch to the height of their grid row. The unchanged compact pile geometry test, desktop and narrow tray test, and mixed Prepare, Play and archive journey passed. Screenshot inspection confirmed aligned panels and a visible retained-content label below the cover. The correction changes only the tabletop template and styles.
+
+### C8 — live membership and approval workflow retirement, 2026-12-16
+
+C7 was accepted. C8 implements CARD-02–03 and SESSION-04–06. V36 permits a reference-only item alongside predecessor source and authored items. Add stores the member ID, logical card ID and session ordering and notes. Existing members navigate without duplication. The API no longer offers approval-backed replacement or writes approved revisions. Read projections resolve current content in memory. Initial distribution checks current readiness and loads current fields and images from Writing. Historical preparation, approval, export and recovery readers keep their stored evidence. Separate card identities for explicit Source forks and recovery copies remain supported.
+
+Write and Library use card and document language. Prepare removes replacement controls. Status is passive Markdown metadata. Associated import preserves compatible values, and regular saves preserve the stored value. The generated client was refreshed.
+
+Developer checks passed 202 backend and 158 frontend tests and the DM build. Focused Chromium checks covered live Prepare, source review, session archive import, artwork, linked back text, stats disclosure, deletion and recovery. The existing Write viewport failure reproduced. At a taller viewport that journey reached a second assertion that expects the summary on a front that displays the quote. Both observations are tracked separately from the affected journeys.

@@ -28,6 +28,11 @@ import { ArtworkSource } from '../shared/artwork/artwork-image';
 import type { SharedCardData } from '../../api/generated/model/sharedCardData';
 import type { SharedPile, OrganizeCollection } from '../../api/generated';
 
+export function playerVisibility(card: SharedCardData) {
+  if (!card.backRevealed) return 'Front only';
+  return card.statsRevealed ? 'Front, back and stats' : 'Front and back';
+}
+
 @Component({
   selector: 'shared-card-tray',
   imports: [
@@ -206,6 +211,9 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
     </dialog>
     <dialog #expanded aria-label="Expanded card" (close)="closed()" (click)="outside($event)">
       @if (current(); as card) {
+        @if (!playerView() && card.visible.stats) {
+          <small class="card-mode">Players see {{ playerVisibility(card) }}</small>
+        }
         <playing-card
           [title]="card.visible.title"
           [type]="card.visible.type"
@@ -219,9 +227,9 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
           [detailsImage]="detailsImage()(card)"
           [documentAvailable]="false"
         >
-          @if (!playerView() && !card.backRevealed) {
+          @if (revealAction(card); as action) {
             <button cardActions class="reveal-back" type="button" [disabled]="disabled()"
-              (click)="invoke(card, 'Reveal back')">Reveal back</button>
+              (click)="invoke(card, action)">{{ action }}</button>
           }
         </playing-card>
       }
@@ -342,7 +350,10 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
       }
     </ng-template>
     <ng-template #surface let-card let-pile="pile">
-      <small class="card-mode">{{ card.mode === 'HANDOUT' ? 'Handout' : 'Inventory' }}</small>
+      <small class="card-mode">
+        {{ card.mode === 'HANDOUT' ? 'Handout' : 'Inventory' }}
+        @if (!playerView() && card.visible.stats) { · {{ playerVisibility(card) }} }
+      </small>
       <div cdkDropList [cdkDropListSortingDisabled]="true">
         <div
           [sharingDrag]="dragSource(card)"
@@ -365,9 +376,9 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
             [selectionLabel]="pile ? 'Show all cards in pile' : 'Expand ' + card.visible.title"
             (select)="pile ? show(pile) : open(card.id)"
           >
-            @if (!playerView() && !card.backRevealed) {
+            @if (revealAction(card); as action) {
               <button cardActions class="reveal-back" type="button" [disabled]="disabled()"
-                (click)="invoke(card, 'Reveal back')">Reveal back</button>
+                (click)="invoke(card, action)">{{ action }}</button>
             }
           </playing-card>
         </div>
@@ -619,6 +630,11 @@ export class SharedCardTray implements OnDestroy {
     source.kind === 'card' &&
     source.collection === 'group' &&
     source.mode === 'INVENTORY';
+  readonly playerVisibility = playerVisibility;
+  revealAction(card: SharedCardData) {
+    if (this.playerView()) return;
+    return this.actions()(card).find(action => action === 'Reveal back' || action === 'Reveal stats');
+  }
   actionsFor(id: string) {
     const card = this.cards().find((c) => c.id === id);
     return (card ? this.actions()(card) : []).filter((a) => a === 'Remove' || a === 'Withdraw');

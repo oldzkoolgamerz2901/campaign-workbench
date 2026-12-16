@@ -1,3 +1,6 @@
+@if (enemyAction() && state.campaign(); as campaign) {
+  <enemy-picker [campaign]="campaign" (chosen)="chooseEnemy($event)" (cancelled)="enemyAction.set(null)" />
+}
 <div class="writing-desk">
   <workbench-header
     [campaign]="library.selected()?.id ?? ''"
@@ -5,7 +8,7 @@
     mode="write"
     [disabled]="!ready() || state.loading() || state.deleting()"
     [status]="state.current() ? saveLabel() : ''"
-    statusLabel="Draft save status"
+    statusLabel="Card save status"
     (selectCampaign)="selectCampaign($event)"
     (selectMode)="changeMode($event)"
   >
@@ -30,13 +33,13 @@
       [disabled]="!state.current() || state.deleting() || state.transferBusy() || state.conflict()"
       (click)="state.deleteCurrent()"
     >
-      Delete draft
+      Delete card
     </button>
   </mat-menu>
   <div class="context-toolbar">
     <h2>{{ state.current()?.fields?.title || 'Choose or create a document' }}</h2>
     @if (state.current(); as draft) {
-      <small>{{ draft.fields.type }} · {{ draft.fields.status }}</small>
+      <small>{{ draft.fields.type }}</small>
     }
     <span class="spacer"></span>
     <button
@@ -68,7 +71,7 @@
     <p role="status">{{ state.notice() }}</p>
   }
   @if (state.deleting()) {
-    <p role="status">Deleting draft…</p>
+    <p role="status">Deleting card…</p>
   }
   @if (state.error()) {
     <p role="alert" class="error">{{ state.error() }}</p>
@@ -98,12 +101,12 @@
     >
       <aside class="draft-library" aria-label="Writing library">
         <h3>
-          Drafts <span>{{ state.drafts().length }}</span>
+          Cards <span>{{ state.drafts().length }}</span>
         </h3>
         <input
           type="search"
-          aria-label="Find drafts"
-          placeholder="Find drafts…"
+          aria-label="Find cards"
+          placeholder="Find cards…"
           [ngModel]="state.draftQuery()"
           (ngModelChange)="state.draftQuery.set($event)"
         />
@@ -150,11 +153,11 @@
                 style="padding-left: calc(var(--writing-thumbnail-width, 40px) + 16px)"
               >
                 <strong>{{ draft.fields.title || 'Untitled ' + draft.fields.type }}</strong
-                ><small>{{ draft.fields.type }} · {{ draft.fields.status }}</small>
+                ><small>{{ draft.fields.type }}</small>
               </button>
             </li>
           } @empty {
-            <li class="empty">No drafts match these filters. Clear the find or create a draft.</li>
+            <li class="empty">No cards match these filters. Clear the search or create a card.</li>
           }
         </ul>
         <details
@@ -182,13 +185,17 @@
             >
               Create document
             </button>
+            <button matButton="outlined" type="button" (click)="enemyAction.set('create')"
+              [disabled]="!ready() || state.loading() || state.deleting() || !state.catalog()">
+              New NPC from enemy library
+            </button>
           </form>
         </details>
       </aside>
       @if (state.current(); as draft) {
         <fieldset
           class="draft-editor"
-          aria-label="Draft editor"
+          aria-label="Card editor"
           [disabled]="state.loading() || state.deleting() || !ready()"
         >
           <nav aria-label="Editing tabs">
@@ -218,7 +225,7 @@
               [open]="detailsOpen()"
               (toggle)="detailsOpen.set($any($event.target).open)"
             >
-              <summary>Card details · {{ draft.fields.type }} · {{ draft.fields.status }}</summary>
+              <summary>Card details · {{ draft.fields.type }}</summary>
               <label
                 >Card artwork<input
                   type="file"
@@ -264,17 +271,6 @@
                     }
                   </select></label
                 >
-                <label
-                  >Metadata status<select
-                    aria-label="Metadata status"
-                    [ngModel]="draft.fields.status"
-                    (ngModelChange)="state.edit({ status: $event })"
-                  >
-                    @for (status of state.catalog()?.statuses ?? []; track status) {
-                      <option [value]="status">{{ status }}</option>
-                    }
-                  </select></label
-                >
               </div>
               <label
                 >Tags (comma separated)<input
@@ -295,8 +291,7 @@
                   (ngModelChange)="state.edit({ path: $event })"
               /></label>
               <p class="hint">
-                Purpose: session. Metadata status does not approve session use. Export and placement
-                checks appear below. Place downloaded files in the campaign repository manually.
+                Export and placement checks appear below. Place downloaded files in the campaign repository manually.
               </p>
             </details>
           </div>
@@ -316,7 +311,14 @@
               (ngModelChange)="state.edit({ backText: $event })"
             ></textarea>
           </label>
-          <stats-editor [value]="draft.fields.stats ?? null" (statsChange)="state.edit({ stats: $event })" />
+          <stats-editor [value]="draft.fields.stats ?? null" (statsChange)="state.edit({ stats: $event })">
+            @if (draft.fields.type === 'npc') {
+              <button type="button" (click)="enemyAction.set('load')"
+                [disabled]="state.loadingStats() || state.conflict() || state.deleteFailed()">
+                {{ state.loadingStats() ? 'Loading stats…' : 'Load from enemy library' }}
+              </button>
+            }
+          </stats-editor>
           <p class="hint" [hidden]="editorTab() !== 'document'">
             Plain text for the back of the physical card. Long text continues in Details; the card itself does not scroll.
           </p>
@@ -334,8 +336,8 @@
               <card-fit-feedback [issues]="layout.front.issues.concat(layout.back.issues)" />
             }
             @if (result.preview.classification.issues?.length || result.pathIssues.length) {
-              <aside class="issues" aria-label="Draft validation">
-                <strong>Saved drafts can be unfinished.</strong>
+              <aside class="issues" aria-label="Card validation">
+                <strong>Saved cards can be unfinished.</strong>
                 @for (issue of result.preview.classification.issues; track $index) {
                   <p>{{ issue.field }}: {{ issue.message }}</p>
                 }
@@ -371,7 +373,7 @@
           <div class="support-content" tabindex="0" role="region" aria-label="Supporting content">
             <section
               class="preview-panel"
-              aria-label="Draft preview"
+              aria-label="Card preview"
               tabindex="0"
               [hidden]="!previewOpen() || support() !== 'preview'"
             >
@@ -426,7 +428,7 @@
               } @else {
                 <p class="hint">
                   Links checked against capture {{ state.preview()?.capture ?? 'unavailable' }}.
-                  Draft references require separate export and placement.
+                  Card references require separate export and placement.
                 </p>
                 <draft-reader
                   [preview]="state.preview()?.preview ?? null"
@@ -461,12 +463,12 @@
           <h3>Make a card for your campaign.</h3>
           <p>
             Choose a group, start with suggested headings, and write. Your card and full-document
-            previews share the same saved draft.
+            previews share the same saved card.
           </p>
           <p class="hint">
-            Drafts save locally. Copy captured sources or create a new card, then inspect and
+            Cards save locally. Edit a Library document or create a new card, then inspect and
             download Markdown. Place it manually in the campaign folder, then explicitly refresh
-            Library. Add saved cards to sessions from Library, or back up drafts through Writing
+            Library. Add saved cards to sessions from Library, or back up cards through Writing
             recovery.
           </p>
         </section>

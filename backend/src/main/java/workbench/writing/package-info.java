@@ -14,9 +14,14 @@
 ///
 /// ### WSD-R1: Revision handling
 /// - **WSD-R1.1** — When an existing draft is saved with its current revision,
-///   Writing shall persist the submitted working fields and advance the revision.
+///   subject to WSD-R1.3, Writing shall persist the submitted working fields and advance the revision.
 /// - **WSD-R1.2** — If an existing draft is saved with a stale revision, then Writing
 ///   shall reject the save without overwriting the newer saved revision.
+///
+/// - **WSD-R1.3** — If a type change would remove Scene links or clear the active Scene,
+///   saving shall require confirmation of the affected sessions and consequences.
+///   A changed impact invalidates confirmation. A rejected change preserves the saved
+///   revision, memberships, links and placement, including when artwork accompanies the save.
 ///
 /// ### WSD-R2: Campaign ownership and durability
 /// - **WSD-R2.1** — If a draft is addressed through a different campaign, then Writing
@@ -76,6 +81,7 @@
 /// - Describing general Writing behaviour outside Save Draft.
 ///
 /// ## Provenance
+/// - SESSION-08, C6 — consequential type changes.
 /// - Accepted card-front requirements (2026-11-15), CF1 — separately authored quote.
 /// - `MW2`, `MW3` — manual editing and durable, conflict-safe drafts.
 /// - Approved per-card artwork requirements (2026-10-21) — revisioned artwork edits,

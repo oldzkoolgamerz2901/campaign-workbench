@@ -5,20 +5,18 @@ import workbench.preparation.api.*
 import workbench.platform.api.*
 import java.util.UUID
 
-class PreparedCardService(private val preparation: PreparationService, private val images: PreparationImageStore,
+class PreparedCardService(private val preparation: PreparationService,
     private val tx: Transactions) : PreparedCards {
     override fun card(campaign: UUID, session: UUID, item: UUID) = tx.run { either {
-        val current = ensureNotNull(preparation.open(campaign, session).bind().items.singleOrNull { it.id == item }) {
-            Failure.NotFound("sharing.source", "Prepared card is unavailable.")
-        }
+        val current = preparation.forDistribution(campaign, session, item).bind()
         val metadata = current.capturedSource?.classification?.metadata
         val artwork = current.image?.let { image ->
-            ensureNotNull(images.bundle(campaign, image.hash)?.takeIf { it.metadata == image }) {
+            ensureNotNull(preparation.artwork(campaign, image.hash)?.takeIf { it.metadata == image }) {
                 Failure.NotFound("sharing.source-artwork", "Prepared artwork is unavailable.")
             }
         }
         val details = current.detailsImage?.let { image ->
-            ensureNotNull(images.bundle(campaign, image.hash)?.takeIf { it.metadata == image }) {
+            ensureNotNull(preparation.artwork(campaign, image.hash)?.takeIf { it.metadata == image }) {
                 Failure.NotFound("sharing.source-artwork", "Prepared Details image is unavailable.")
             }
         }

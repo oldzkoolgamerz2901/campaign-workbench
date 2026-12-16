@@ -1,0 +1,109 @@
+.prompt,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+.prompt {
+  color: var(--accent);
+  margin-bottom: 0.8rem;
+}
+dialog {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: 0;
+  width: min(54rem, 94vw);
+  max-height: 90dvh;
+  overflow-wrap: anywhere;
+}
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog::backdrop {
+  background: #07120dc9;
+}
+header,
+.body,
+footer {
+  padding: 1rem 1.4rem;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+.body {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+}
+footer button:first-child {
+  margin-right: auto;
+}
+h2 {
+  font:
+    1.55rem Georgia,
+    serif;
+  margin: 0;
+}
+small {
+  color: var(--muted);
+}
+h3 {
+  font-size: 1rem;
+  margin: 0 0 0.4rem;
+  color: var(--accent);
+}
+section {
+  margin-bottom: 1rem;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.pair > div {
+  background: #12251b;
+  padding: 0.75rem;
+  border-radius: 0.45rem;
+}
+.pair > div + div {
+  background: #294533;
+}
+pre,
+.removed {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0.35rem 0 0;
+  font: inherit;
+  line-height: 1.45;
+}
+summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.warning,
+.removed,
+[role='alert'] {
+  color: #ffcbab;
+}
+p {
+  margin: 0.5rem 0;
+  font-size: 0.92rem;
+}
+@media (max-width: 600px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  header,
+  .body,
+  footer {
+    padding: 0.75rem;
+  }
+}

@@ -4,16 +4,25 @@ import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.springframework.boot.builder.SpringApplicationBuilder
+import org.springframework.boot.web.server.context.WebServerApplicationContext
+import tools.jackson.databind.ObjectMapper
 import org.springframework.context.ConfigurableApplicationContext
 import org.testcontainers.postgresql.PostgreSQLContainer
 import workbench.campaigns.api.RegisterCampaign
 import workbench.campaigns.application.CampaignService
 import workbench.writing.api.*
 import workbench.writing.application.WritingService
+import workbench.writing.application.DraftStore
+import workbench.writing.application.EnemyCatalogue
 import workbench.platform.api.Transactions
 import workbench.platform.api.Failure
 import arrow.core.Either
 import java.nio.file.Files
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.util.UUID
 
 class WritingIntegrationTest : StringSpec({
     val database = PostgreSQLContainer("postgres:${System.getProperty("workbench.postgres.version")}")
@@ -76,5 +85,67 @@ class WritingIntegrationTest : StringSpec({
         html.contains("<img") shouldBe false
         writing.preview(campaign, draft.id, fields.copy(body = "---\nworkbench: {}\n---\nBody")).getOrNull()!!.preview.classification.issues.any { it.code == "writing.body-envelope" } shouldBe true
         writing.preview(campaign, draft.id, fields.copy(path = "../outside.md")).getOrNull()!!.pathIssues.isNotEmpty() shouldBe true
+    }
+    "EN-01 EN-03 EN-06 EN-12 DM HTTP selection creates complete independent NPCs or no draft" {
+        val c = context!!
+        val port = (c as WebServerApplicationContext).webServer!!.port
+        val campaigns = c.getBean(CampaignService::class.java)
+        val campaign = campaigns.register(RegisterCampaign("Enemies", Files.createDirectory(other.resolve("enemies")).toString())).getOrNull()!!.id
+        val writing = c.getBean(WritingService::class.java)
+        val mapper = c.getBean(ObjectMapper::class.java)
+        val path = "/api/campaigns/$campaign/drafts"
+        val client = HttpClient.newHttpClient()
+        fun request(url: String, create: CreateDraft? = null, status: Int = 200): String {
+            val builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:$port$url"))
+            if (create != null) builder.header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(create)))
+            val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString())
+            response.statusCode() shouldBe status
+            return response.body()
+        }
+        client.use {
+            val catalogue = c.getBean(EnemyCatalogue::class.java).entries.getOrThrow()
+            val listing = request("$path/enemies")
+            listing.contains("\"stats\"") shouldBe false
+            val choices = mapper.readValue(listing, EnemyList::class.java).enemies
+            choices.size shouldBe 181
+            choices shouldBe catalogue.map { EnemySummary(it.id, it.name) }
+            val enemy = catalogue.single { it.name == "Ancient Red Dragon" }
+            val lookup = "$path/enemies/${enemy.id}"
+            mapper.readValue(request(lookup), DraftStats::class.java) shouldBe enemy.stats
+            request("$path/enemies/missing", status = 404)
+            request("/api/campaigns/${UUID.randomUUID()}/drafts/enemies", status = 404)
+            val selection = CreateDraft("npc", false, enemy.id)
+            request(path, selection.copy(type = "scene"), 400)
+            request(path, selection.copy(template = true), 400)
+            request(path, selection.copy(enemyId = "missing"), 404)
+            writing.list(campaign).getOrNull()!!.drafts shouldBe emptyList<DraftData>()
+
+            fun create() = mapper.readValue(request(path, selection), DraftData::class.java)
+            val first = create()
+            first.revision shouldBe 0L
+            first.fields shouldBe DraftFields(enemy.name, "npc", "draft", emptyList(), "", "", "npcs/${first.id}.md", stats = enemy.stats)
+            first.image shouldBe null
+            first.detailsImage shouldBe null
+            writing.open(campaign, first.id).getOrNull() shouldBe first
+            val second = create()
+            (first.id != second.id && first.card != second.card) shouldBe true
+            val changed = first.fields.copy(stats = enemy.stats.copy(hp = "1"))
+            writing.save(campaign, first.id, SaveDraft(0, changed)).isRight() shouldBe true
+            writing.open(campaign, first.id).getOrNull()!!.fields shouldBe changed
+            writing.open(campaign, second.id).getOrNull() shouldBe second
+            mapper.readValue(request(lookup), DraftStats::class.java) shouldBe enemy.stats
+        }
+        val store = c.getBean(DraftStore::class.java)
+        c.getBean(Transactions::class.java).run<Unit> {
+            val seed = store.list(campaign).first()
+            repeat(998) {
+                val id = UUID.randomUUID()
+                store.put(seed.copy(id = id, card = UUID.randomUUID(), path = "npcs/$id.md", stats = null))
+            }
+            Either.Right(Unit)
+        }.isRight() shouldBe true
+        writing.create(campaign, CreateDraft("npc", false, "goblins--goblin-minion"))
+            .leftOrNull()!!.message shouldContain "1,000"
     }
 })

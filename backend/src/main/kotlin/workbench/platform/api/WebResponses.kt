@@ -20,6 +20,7 @@ fun <T> Either<Failure, T>.response(noStore: Boolean = false): ResponseEntity<*>
     builder.body(ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), failure.message).apply {
         title = failure.code
         setProperty("code", failure.code)
+        if (failure is Failure.Conflict) failure.confirmation?.let { setProperty("confirmation", it) }
     })
 }, { ResponseEntity.ok(it) })
     return if (noStore) ResponseEntity.status(response.statusCode).headers(response.headers)

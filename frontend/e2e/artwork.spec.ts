@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-test('local artwork saves, freezes in Play and survives portable session and Writing recovery round trips', async ({
+test('local artwork saves, refreshes in Play and survives portable session and Writing recovery round trips', async ({
   page,
   request,
 }, info) => {
@@ -148,7 +148,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
       .click();
     await page.getByRole('menuitem', { name: 'Return to Session Cards', exact: true }).click();
     await illustrated('play-tabletop playing-card img');
-    const imageRoute = `**/api/campaigns/${campaign.id}/sessions/${session.id}/items/*/artwork/DISPLAY`;
+    const imageRoute = `**/api/campaigns/${campaign.id}/drafts/*/artwork/DISPLAY`;
     await page.route(imageRoute, (r) => r.fulfill({ status: 503, body: 'Unavailable' }));
     await page.reload();
     await expect(
@@ -166,7 +166,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: info.outputPath(`play-${width}.png`), fullPage: true });
     }
-    // Replace then remove draft artwork through Write; prepared artwork must stay frozen.
+    // Replace then remove draft artwork through Write; only retained evidence keeps the old artwork.
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
     await page
       .getByRole('navigation', { name: 'Editing tabs' })
@@ -199,7 +199,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
     }
     await page.getByLabel('Destination campaign', { exact: true }).selectOption(destination.id);
     await page.getByRole('button', { name: 'Copy to campaign', exact: true }).click();
-    await page.getByRole('button', { name: 'Open copied draft', exact: true }).click();
+    await page.getByRole('button', { name: 'Open copied card', exact: true }).click();
     await illustrated('.preview-panel playing-card img');
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
     await page
@@ -217,11 +217,11 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
     );
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&mode=play&view=prepare`);
-    await illustrated('play-tabletop playing-card img');
+    await expect(page.locator('play-tabletop playing-card img:visible')).toHaveAttribute('src', '/card-placeholder.svg');
     const frozen = await (
       await request.get(`/api/campaigns/${campaign.id}/sessions/${session.id}`)
     ).json();
-    expect(frozen.items[0].image.hash).toBe(originalHash);
+    expect(frozen.items[0].image ?? null).toBeNull();
     const endpoint = `/api/campaigns/${campaign.id}/sessions/${session.id}/workspace`;
     const workspace = await (await request.get(endpoint)).json();
     expect(
@@ -232,7 +232,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
       ).ok(),
     ).toBeTruthy();
     await page.reload();
-    await illustrated('play-tabletop playing-card img');
+    await expect(page.locator('play-tabletop playing-card img:visible')).toHaveAttribute('src', '/card-placeholder.svg');
     const workspaceSaved = page.waitForResponse(
       (r) =>
         r.request().method() === 'POST' &&
@@ -287,7 +287,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
     const restored = await (
       await request.get(`/api/campaigns/${destination.id}/sessions/${imported.id}`)
     ).json();
-    expect(restored.items[0].image.hash).toBe(originalHash);
+    expect(restored.items[0].image ?? null).toBeNull();
     expect(restored.items[0].notes).toBe('Frozen illustrated note');
     const restoredNotes = await (
       await request.get(`/api/campaigns/${destination.id}/sessions/${imported.id}/play-notes`)
@@ -301,7 +301,7 @@ test('local artwork saves, freezes in Play and survives portable session and Wri
     await page.goto(`/?campaign=${destination.id}&session=${imported.id}&mode=play&view=prepare`);
     await expect(page.getByRole('button', { name: 'Used cards (1)', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Used cards (1)', exact: true }).click();
-    await illustrated('#used-card-tray playing-card img');
+    await expect(page.locator('#used-card-tray playing-card img:visible')).toHaveAttribute('src', '/card-placeholder.svg');
     const restoredWorkspace = await (
       await request.get(`/api/campaigns/${destination.id}/sessions/${imported.id}/workspace`)
     ).json();

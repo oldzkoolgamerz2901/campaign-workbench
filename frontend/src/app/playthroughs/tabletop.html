@@ -66,6 +66,7 @@
             </button>
           </form>
         }
+        @let cover = item(pile(slot).cover);
         <div
           class="pile-display"
           [class.stacked]="pile(slot).items.length > 1"
@@ -75,7 +76,7 @@
           [cdkDropListDisabled]="locked()"
           (cdkDropListDropped)="drop($event, slot)"
         >
-          @if (item(pile(slot).cover); as cover) {
+          @if (cover) {
             <div
               cdkDrag
               (cdkDragStarted)="dragging.set(true)"
@@ -86,7 +87,7 @@
               [attr.data-item-id]="cover.id"
             >
               <ng-container
-                *ngTemplateOutlet="card; context: { $implicit: cover, location: slot }"
+                *ngTemplateOutlet="card; context: { $implicit: cover, location: slot, isCover: true }"
               />
             </div>
           } @else {
@@ -109,6 +110,9 @@
             ›
           </button>
         </div>
+        @if (cover) {
+          <ng-container *ngTemplateOutlet="cardStatus; context: { $implicit: cover }" />
+        }
       </section>
     }
   </div>
@@ -386,7 +390,17 @@
       </button>
     }
   </dialog>
-  <ng-template #card let-item let-location="location" let-inOverlay="inOverlay">
+  <ng-template #cardStatus let-item>
+    @if (item.contentWarning) {
+      <span role="status" [title]="item.contentWarning">
+        {{ item.workingDraft ? 'Incomplete card' : 'Retained content' }}
+      </span>
+    }
+  </ng-template>
+  <ng-template #card let-item let-location="location" let-inOverlay="inOverlay" let-isCover="isCover">
+    @if (!isCover) {
+      <ng-container *ngTemplateOutlet="cardStatus; context: { $implicit: item }" />
+    }
     <playing-card
       cdkDragHandle
       [cdkDragHandleDisabled]="

@@ -116,7 +116,7 @@ test('restores detached Writing history and explicitly resumes a fresh draft wit
       .getByLabel('Restore Writing archive', { exact: true })
       .setInputFiles({ name: 'writing.zip', mimeType: 'application/zip', buffer: bytes });
     await expect(page.getByRole('region', { name: 'Recovered records' })).toContainText(
-      '1 current drafts',
+      '1 current cards',
     );
     await page
       .getByRole('button', { name: 'Current scene · scene · revision 2', exact: true })
@@ -151,7 +151,7 @@ test('restores detached Writing history and explicitly resumes a fresh draft wit
     await page.getByLabel('Destination campaign', { exact: true }).selectOption(destination.id);
     await page.getByRole('button', { name: 'Copy to campaign', exact: true }).click();
     await expect(
-      page.getByRole('button', { name: 'Open copied draft', exact: true }),
+      page.getByRole('button', { name: 'Open copied card', exact: true }),
     ).toBeVisible();
     const destinationDrafts = await (
       await request.get(`/api/campaigns/${destination.id}/drafts`)
@@ -163,7 +163,7 @@ test('restores detached Writing history and explicitly resumes a fresh draft wit
     expect(copy.revision).toBe(0);
     expect(copy.recovery.draft).toBe(changed.id);
     await page.screenshot({ path: info.outputPath('recovery-history.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Open copied draft', exact: true }).click();
+    await page.getByRole('button', { name: 'Open copied card', exact: true }).click();
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Current scene');
     const newSession = await json('post', `/api/campaigns/${destination.id}/sessions`, {
       title: 'Resumed session',

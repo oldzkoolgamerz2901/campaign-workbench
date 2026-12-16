@@ -19,7 +19,7 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
         val tree = mapper.reader().with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes)
         fields(tree, "version", "sessions", "workspaces", "notes")
-        integer(tree.path("version")); require(tree.path("version").intValue() in 10..14)
+        integer(tree.path("version")); require(tree.path("version").intValue() in 10..15)
         val notes = tree.path("notes")
         require(notes.isArray && notes.size() <= 10000)
         val counts = mutableMapOf<String, Int>()
@@ -94,7 +94,7 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
         fields(tree, "version", "sessions")
         integer(tree.path("version"))
         val version = tree.path("version").intValue()
-        require(version in 10..14)
+        require(version in 10..15)
         val sessions = tree.path("sessions")
         require(sessions.isArray && sessions.size() in 1..100)
         var count = 0
@@ -138,26 +138,30 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
                 val provenanceFields = arrayOf("campaign", "capture", "path", "section", "documentHash", "contentHash")
                 fields(p, *provenanceFields, "kind", "authored")
                 uuid(p.path("campaign"))
+                val saved = version >= 15 && p.path("authored").path("approval").isNull
                 if (p.path("kind").asString() == "authored") {
                     require(p.path("capture").isNull)
-                    authored(p.path("authored"))
+                    authored(p.path("authored"), saved)
                 } else {
                     uuid(p.path("capture"))
                     require(p.path("kind").asString() == "source" && p.path("authored").isNull)
                 }
                 strings(p, "path", "documentHash", "contentHash")
                 nullableString(p.path("section"))
-                if (!item.path("capturedSource").isNull) captured(item.path("capturedSource"), version)
+                if (!item.path("capturedSource").isNull) captured(item.path("capturedSource"), version, saved)
             }
         }
         Either.Right(mapper.treeToValue(tree, Archive::class.java))
     } catch (_: Exception) { Either.Left(Failure.Invalid("preparation.archive-format", "Invalid or unsupported session archive. No sessions imported.")) }
 
-    private fun authored(node: JsonNode) {
+    private fun authored(node: JsonNode, saved: Boolean) {
         fields(node, "draft", "card", "revision", "approval", "approvedAt", "original", "originalHash", "originalCampaign", "originalCapture", "originalPath", "links")
-        listOf("draft", "card", "approval").forEach { uuid(node.path(it)) }
+        listOf("draft", "card").forEach { uuid(node.path(it)) }
+        if (saved) require(node.path("approvedAt").isNull) else {
+            uuid(node.path("approval"))
+            string(node.path("approvedAt"))
+        }
         require(node.path("revision").isIntegralNumber && node.path("revision").canConvertToLong() && node.path("revision").longValue() >= 0)
-        strings(node, "approvedAt")
         listOf("original", "originalHash", "originalPath").forEach { nullableString(node.path(it)) }
         listOf("originalCampaign", "originalCapture").forEach { if (!node.path(it).isNull) uuid(node.path(it)) }
         require(node.path("links").isArray)
@@ -170,10 +174,10 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
             require(revision.isNull || (revision.isIntegralNumber && revision.canConvertToLong() && revision.longValue() >= 0))
         }
     }
-    private fun captured(node: JsonNode, version: Int) {
+    private fun captured(node: JsonNode, version: Int, saved: Boolean) {
         fields(node, "interpretation", "bodyStart", "classification", "relationships")
         integer(node.path("interpretation")); integer(node.path("bodyStart"))
-        classification(node.path("classification"), version)
+        classification(node.path("classification"), version, saved)
         require(node.path("relationships").isArray)
         for (r in node.path("relationships")) {
             fields(r, "key", "originSection", "destination", "target", "classification", "sceneCandidate")
@@ -186,7 +190,7 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
             if (!r.path("classification").isNull) classification(r.path("classification"), version)
         }
     }
-    private fun classification(node: JsonNode, version: Int) {
+    private fun classification(node: JsonNode, version: Int, saved: Boolean = false) {
         fields(node, "metadata", "issues")
         val metadata = node.path("metadata")
         if (!metadata.isNull) {
@@ -198,7 +202,7 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
             integer(metadata.path("schema")); uuid(metadata.path("id"))
             strings(metadata, "title", "type", "purpose", "status"); nullableString(metadata.path("summary"))
             val tags = metadata.path("tags")
-            require(tags.isArray && tags.size() <= 32); tags.forEach(::string)
+            require(tags.isArray && tags.size() <= (if (saved) 128 else 32)); tags.forEach(::string)
         }
         val issues = node.path("issues")
         require(issues.isArray && issues.size() <= 4096)

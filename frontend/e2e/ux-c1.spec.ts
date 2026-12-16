@@ -47,7 +47,7 @@ test('Prepare has one complete-card journey, explicit session selection and reta
       .getByRole('button', { name: 'Add selected card to session', exact: true })
       .press('Enter');
     await expect(page.getByLabel('Session outline')).toContainText('Harbour Scene');
-    await expect(picker.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(picker.getByText('In session', { exact: true })).toBeVisible();
     await picker.getByRole('button', { name: 'Close session Library' }).click();
     await page
       .getByLabel('Session outline')

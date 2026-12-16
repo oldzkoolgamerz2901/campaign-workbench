@@ -65,15 +65,15 @@ class DetailsImageIntegrationTest : StringSpec({
         val report = exported.inspect(original.campaign, original.id, InspectExport(original.revision, null)).getOrNull()!!
         report.warnings.any { it.contains("Markdown does not include the Details image") } shouldBe true
         val artifact = exported.create(original.campaign, original.id, CreateExport(original.revision, null, report.fingerprint, true)).getOrNull()!!
-        val approval = context!!.getBean(SessionDrafts::class.java).retain(original.campaign, original.id, original.revision).getOrNull()!!
+        val approval = HistoricalApprovals(context!!).retain(original.campaign, original.id, original.revision).getOrNull()!!
         approval.snapshot.detailsImage shouldBe original.detailsImage
         var session = preparation().create(original.campaign, CreateSession("Frozen", "")).getOrNull()!!
-        session = preparation().addDraft(original.campaign, session.id, AddDraft(session.revision, original.id, original.revision)).getOrNull()!!
+        session = preparation().addHistoricalDraft(context!!, original.campaign, session.id, AddDraft(session.revision, original.id, original.revision)).getOrNull()!!
         val frozen = session.items.single()
         frozen.detailsImage shouldBe original.detailsImage
         val firstBytes = context!!.getBean(PreparedArtworkService::class.java).read(original.campaign, session.id, frozen.id, ImageVariant.DISPLAY, true).getOrNull()!!.content.sha256
         val changed = details(original, 400)
-        val replaced = preparation().replaceDraft(original.campaign, session.id, frozen.id, AddDraft(session.revision, changed.id, changed.revision)).getOrNull()!!
+        val replaced = preparation().replaceHistoricalDraft(context!!, original.campaign, session.id, frozen.id, AddDraft(session.revision, changed.id, changed.revision)).getOrNull()!!
         replaced.items.single().id shouldBe frozen.id
         replaced.items.single().detailsImage shouldBe changed.detailsImage
         writing().save(changed.campaign, changed.id, SaveDraft(changed.revision, changed.fields, detailsImageAction = "remove")).getOrNull()!!.image shouldBe original.image
@@ -106,7 +106,7 @@ class DetailsImageIntegrationTest : StringSpec({
         recovery.restore(mapper.writeValueAsBytes(wrongVersion)).isLeft() shouldBe true
         recovery.list().workspaces.size shouldBe before
         var session = preparation().create(d.campaign, CreateSession("Portable map", "")).getOrNull()!!
-        session = preparation().addDraft(d.campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
+        session = preparation().addHistoricalDraft(context!!, d.campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
         preparation().export(d.campaign, ExportSessions(listOf(session.id))).isLeft() shouldBe true
         val sessions = context!!.getBean(PortableSessionService::class.java)
         val zip = sessions.export(d.campaign, ExportSessions(listOf(session.id))).getOrNull()!!.use { it.input().use { input -> input.readAllBytes() } }
@@ -128,7 +128,7 @@ class DetailsImageIntegrationTest : StringSpec({
     "CD4 frozen Details image stays readable before reveal after source replacement removal and restart with access enforced" {
         val d = details(front(fresh()))
         var session = preparation().create(d.campaign, CreateSession("Shared map", "")).getOrNull()!!
-        session = preparation().addDraft(d.campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
+        session = preparation().addHistoricalDraft(context!!, d.campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
         val item = session.items.single()
         val distribution = context!!.getBean(DistributionService::class.java)
         val preview = distribution.preview(d.campaign, PreviewSharedCard(session.id, item.id)).getOrNull()!!
@@ -148,7 +148,7 @@ class DetailsImageIntegrationTest : StringSpec({
         val hash = reader.detailsImage(d.campaign, device.credential, card.id).getOrNull()!!.content.sha256
         (hash != reader.artwork(d.campaign, device.credential, card.id).getOrNull()!!.content.sha256) shouldBe true
         val changed = details(d, 440)
-        session = preparation().replaceDraft(d.campaign, session.id, item.id, AddDraft(session.revision, changed.id, changed.revision)).getOrNull()!!
+        session = preparation().replaceHistoricalDraft(context!!, d.campaign, session.id, item.id, AddDraft(session.revision, changed.id, changed.revision)).getOrNull()!!
         distribution.previewArtwork(d.campaign, req, true).isLeft() shouldBe true
         distribution.distribute(d.campaign, req.copy(operation = UUID.randomUUID())).isLeft() shouldBe true
         preparation().save(d.campaign, session.id, SaveSession(session.revision, session.title, session.objective, session.notes, emptyList())).isRight() shouldBe true

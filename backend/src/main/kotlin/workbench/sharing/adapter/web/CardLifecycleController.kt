@@ -18,6 +18,11 @@ class CardLifecycleController(private val service: CardLifecycleService) {
     @PostMapping("/cards/{card}/reveal-back",consumes=["application/json"],produces=["application/json"])
     fun reveal(@PathVariable campaign: UUID,@PathVariable card: UUID)=service.revealBack(campaign,card).response(noStore=true)
 
+    @Operation(operationId="revealSharedCardStats")
+    @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardData::class))])
+    @PostMapping("/cards/{card}/reveal-stats",consumes=["application/json"],produces=["application/json"])
+    fun revealStats(@PathVariable campaign: UUID,@PathVariable card: UUID)=service.revealStats(campaign,card).response(noStore=true)
+
     @Operation(operationId="transferSharedCard")
     @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardData::class))])
     @PostMapping("/cards/{card}/transfer",consumes=["application/json"],produces=["application/json"])

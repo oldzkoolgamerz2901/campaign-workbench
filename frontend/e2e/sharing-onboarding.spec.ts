@@ -357,3 +357,40 @@ test('Share navigation cannot discard a failed Writing save', async ({ page, req
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('PD1 cancellation preserves the player and deletion returns their collection to Group', async ({
+  page, request,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), 'sharing-delete-'));
+  try {
+    const { campaign, session } = await seed(request, root);
+    const url = `/api/campaigns/${campaign}/sharing/players`;
+    const player = await (await request.post(url, { data: { displayName: 'Mira' } })).json();
+    await page.goto(`/share?campaign=${campaign}&session=${session}`);
+    const mine = page.getByRole('button', { name: 'Mira', exact: true });
+    await mine.click();
+    await expect(mine).toHaveAttribute('aria-pressed', 'true');
+    const row = page.locator('.player-row').filter({ hasText: 'Mira' });
+    await row.getByLabel('Manage Mira', { exact: true }).click();
+    const remove = row.getByRole('button', { name: 'Delete player' });
+    const dialog = page.getByRole('dialog', { name: 'Delete player?' });
+    await remove.click();
+    await expect(dialog).toContainText('Mira');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(remove).toBeFocused();
+    expect((await (await request.get(url)).json()).players).toHaveLength(1);
+    await remove.click();
+    const deleted = page.waitForResponse((response) =>
+      response.url().endsWith(`${url}/${player.id}`) && response.request().method() === 'DELETE',
+    );
+    await dialog.getByRole('button', { name: 'Delete player' }).click();
+    expect((await deleted).ok()).toBe(true);
+    await expect(row).toHaveCount(0);
+    await expect(mine).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Group', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(page.getByText('Add a player using their display name.')).toBeVisible();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

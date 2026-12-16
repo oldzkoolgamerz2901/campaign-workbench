@@ -20,6 +20,26 @@ class JdbcSharingStore(private val jdbc: JdbcTemplate) : SharingStore {
     override fun invalidate(campaign: UUID, id: UUID, now: Instant) = jdbc.update("UPDATE sharing.invitation SET invalidated_at=? WHERE campaign=? AND id=? AND invalidated_at IS NULL",Timestamp.from(now),campaign,id)==1
     override fun players(campaign: UUID) = jdbc.query("SELECT * FROM sharing.player WHERE campaign=? ORDER BY lower(display_name),id", { r, _ -> r.player() }, campaign)
     override fun player(campaign: UUID, id: UUID) = jdbc.query("SELECT * FROM sharing.player WHERE campaign=? AND id=?", { r, _ -> r.player() }, campaign, id).singleOrNull()
+    override fun deletePlayer(campaign: UUID, player: UUID) {
+        // Current recipient includes discarded and withdrawn cards, regardless of original delivery.
+        val owned = "SELECT id FROM sharing.shared_card WHERE campaign=? AND recipient=?"
+        jdbc.update("UPDATE sharing.distribution SET card=NULL WHERE campaign=? AND card IN ($owned)", campaign, campaign, player)
+        jdbc.update("DELETE FROM sharing.card_event WHERE campaign=? AND card IN ($owned)", campaign, campaign, player)
+        val content = jdbc.queryForList(
+            "DELETE FROM sharing.shared_card WHERE campaign=? AND recipient=? RETURNING content",
+            UUID::class.java, campaign, player)
+        if (content.isNotEmpty()) {
+            val unused = """SELECT id FROM sharing.card_content c WHERE campaign=? AND id=ANY(?)
+                AND NOT EXISTS (SELECT 1 FROM sharing.shared_card s WHERE s.campaign=c.campaign AND s.content=c.id)"""
+            jdbc.update("DELETE FROM sharing.card_artwork WHERE campaign=? AND content IN ($unused)", campaign, campaign, content.toTypedArray())
+            jdbc.update("DELETE FROM sharing.card_content WHERE campaign=? AND id IN ($unused)", campaign, campaign, content.toTypedArray())
+        }
+        jdbc.update("DELETE FROM sharing.pile WHERE campaign=? AND recipient=?", campaign, player)
+        jdbc.update("DELETE FROM sharing.invitation WHERE campaign=? AND player=?", campaign, player)
+        jdbc.update("DELETE FROM sharing.device WHERE campaign=? AND player=?", campaign, player)
+        check(jdbc.update("DELETE FROM sharing.player WHERE campaign=? AND id=?", campaign, player) == 1)
+    }
+
     override fun put(player: CampaignPlayer) {
         check(jdbc.update("""INSERT INTO sharing.player(id,campaign,display_name,active) VALUES (?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET display_name=EXCLUDED.display_name,active=EXCLUDED.active

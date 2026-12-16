@@ -22,6 +22,12 @@ class SharingService(private val campaigns: Campaigns, private val store: Sharin
         ensure(name.isNotEmpty() && name.length <= 200) { Failure.Invalid("sharing.player-name", "Enter a player name of 1–200 characters.") }
         CampaignPlayer(UUID.randomUUID(), campaign, name, true).also(store::put).data()
     } }
+    fun delete(campaign: UUID, player: UUID) = tx.run { either {
+        campaigns.configuration(campaign).bind()
+        ensureNotNull(store.player(campaign, player)) { missing() }
+        store.deletePlayer(campaign, player)
+        players(campaign).bind()
+    } }
     fun activate(campaign: UUID, player: UUID, active: Boolean) = tx.run { either {
         campaigns.configuration(campaign).bind()
         val current = ensureNotNull(store.player(campaign, player)) { missing() }

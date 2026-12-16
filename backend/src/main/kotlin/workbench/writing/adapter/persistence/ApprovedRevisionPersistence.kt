@@ -18,9 +18,4 @@ interface ApprovedRevisionRepository : JpaRepository<ApprovedRevisionEntity, UUI
 @Repository
 class JpaApprovedRevisionStore(private val repository: ApprovedRevisionRepository, private val mapper: ObjectMapper) : ApprovedRevisionStore {
     override fun get(campaign: UUID, draft: UUID, revision: Long) = repository.findByCampaignAndDraftAndRevision(campaign, draft, revision)?.let { mapper.readValue(it.payload, ApprovedDraft::class.java) }
-    override fun put(value: ApprovedDraft) {
-        val d = value.snapshot
-        check(get(d.campaign, d.id, d.revision) == null)
-        repository.saveAndFlush(ApprovedRevisionEntity(campaign = d.campaign, draft = d.id, revision = d.revision, payload = mapper.writeValueAsString(value), imageHash = d.image?.hash, detailsImageHash = d.detailsImage?.hash))
-    }
 }
