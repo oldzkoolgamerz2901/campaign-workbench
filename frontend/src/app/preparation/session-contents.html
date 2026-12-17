@@ -3,33 +3,27 @@
     <h3>
       Session contents <span>{{ items().length }}</span>
     </h3>
-    <label
-      ><span class="sr-only">Find in session</span
-      ><input
-        type="search"
-        placeholder="Find in session…"
-        [ngModel]="query()"
-        (ngModelChange)="query.set($event)"
-    /></label>
-    <label
-      >Card group<select
-        aria-label="Prepared card group"
-        [ngModel]="group()"
-        (ngModelChange)="group.set($event)"
+    <div class="filters">
+      <label
+        ><span class="sr-only">Find in session</span
+        ><input
+          type="search"
+          placeholder="Find in session…"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+      /></label>
+      <label
+        >Type<select
+          aria-label="Prepared card group"
+          [ngModel]="group()"
+          (ngModelChange)="group.set($event)"
+        >
+          <option value="">All</option>
+          @for (type of types; track type) {
+            <option [value]="type">{{ type }}</option>
+          }
+        </select></label
       >
-        <option value="">All</option>
-        @for (type of types; track type) {
-          <option [value]="type">{{ type }}</option>
-        }
-      </select></label
-    >
-    <div class="actions">
-      @if (!reading()) {
-        <button matButton (click)="addLibrary.emit()" [disabled]="disabled()">
-          Add cards from Library
-        </button>
-      }
-      <button matButton (click)="sessionNotes.emit()">Session notes</button>
     </div>
     @if (query()) {
       <p>{{ visible().length }} of {{ items().length }} items · original order</p>

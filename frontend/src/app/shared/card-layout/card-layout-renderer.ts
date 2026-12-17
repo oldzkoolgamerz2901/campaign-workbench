@@ -50,7 +50,7 @@ function loadCardFonts(): Promise<void> {
     >
       <desc>{{ description() }}</desc>
       @for (box of current().boxes; track $index) {
-        @if (box.role === 'front-panel' || box.role === 'quote-area' || box.role === 'summary-area' || box.role === 'stat-band' || box.role === 'stat-rule') {
+        @if (box.role === 'front-panel' || box.role === 'quote-area' || box.role === 'stat-band' || box.role === 'stat-rule') {
           <rect
             [attr.x]="box.x"
             [attr.y]="box.y"
@@ -157,7 +157,7 @@ export class CardLayoutRenderer {
       };
       this.status.set('checking');
       if (
-        layout.profile !== 'physical-card-4' ||
+        layout.profile !== 'physical-card-5' ||
         layout.width !== 243 ||
         layout.height !== 420 ||
         Object.entries(CARD_FONTS).some(([key, value]) => layout.fonts[key] !== value.hash)

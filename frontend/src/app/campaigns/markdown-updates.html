@@ -1,5 +1,8 @@
 <button
   matButton="outlined"
+  aria-label="Review changes"
+  [attr.aria-description]="library.markdownAttention() ? 'Markdown changes or issues pending' : null"
+  [class.needs-review]="library.markdownAttention()"
   [disabled]="
     !library.campaign() ||
     library.loading() ||
@@ -10,6 +13,9 @@
   (click)="open()"
 >
   Review changes
+  @if (library.markdownAttention()) {
+    <span class="review-indicator" aria-hidden="true">Pending</span>
+  }
 </button>
 <dialog #dialog aria-labelledby="updates-title" (cancel)="busy() ? $event.preventDefault() : dialog.close()">
   <header>

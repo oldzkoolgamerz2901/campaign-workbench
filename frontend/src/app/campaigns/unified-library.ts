@@ -19,7 +19,6 @@ import {
   PreparationControllerService,
 } from '../../api/generated';
 import { WorkbenchHeader, WorkbenchMode } from '../shared/workbench-header/workbench-header';
-import { ResearchContext } from '../writing/research-context';
 import { NavigationContext } from '../shared/navigation-context';
 import { ArtworkImage, ArtworkSource } from '../shared/artwork/artwork-image';
 import { CardFitFeedback } from '../shared/card-layout/card-fit-feedback';
@@ -61,7 +60,6 @@ export class UnifiedLibrary implements OnDestroy {
   readonly state = inject(UnifiedLibraryState);
   readonly markdownStatus = markdownStatus;
   readonly campaigns = inject(LibraryState);
-  readonly research = inject(ResearchContext);
   readonly context = inject(NavigationContext);
   readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -78,19 +76,6 @@ export class UnifiedLibrary implements OnDestroy {
   private active = true;
   private routeRequest = 0;
   private openedReference: string | null = null;
-  returnToWrite() {
-    const saved = this.research.returnTo();
-    if (saved)
-      return this.router.navigate(['/writing'], {
-        queryParams: {
-          campaign: saved.campaign,
-          session: saved.session,
-          draft: saved.draft,
-          research: 'return',
-        },
-      });
-    return Promise.resolve(false);
-  }
   constructor() {
     effect(() => {
       const selected = this.campaigns.selected()?.id;
@@ -100,12 +85,6 @@ export class UnifiedLibrary implements OnDestroy {
         void this.selectCampaign(selected);
     });
     void this.initialize();
-  }
-  destinationTitle() {
-    return (
-      this.context.sessions().find((s) => s.id === this.state.session())?.title ??
-      (this.state.session() ? 'Loading selected session…' : 'No session selected')
-    );
   }
   private async initialize() {
     await this.campaigns.initialize(false);
@@ -126,6 +105,7 @@ export class UnifiedLibrary implements OnDestroy {
         if (campaign && campaign !== this.campaigns.selected()?.id)
           await this.campaigns.select(campaign, false);
         if (!this.active || request !== this.routeRequest) return;
+        if (campaign !== this.state.campaign() || params.get('session')) this.choosing.set(false);
         const sameContext =
           campaign === this.state.campaign() &&
           (params.get('session') ?? '') === this.state.session();
@@ -150,8 +130,6 @@ export class UnifiedLibrary implements OnDestroy {
           if (!this.state.stale())
             this.revealTarget(params.get('referenceSection'), params.get('referenceAnchor'));
         }
-        if (this.active && request === this.routeRequest && params.get('session'))
-          this.choosing.set(false);
       })();
     });
   }

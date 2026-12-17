@@ -1,14 +1,19 @@
-import { Component, computed, input } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, input, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatMenuModule } from '@angular/material/menu';
+import { MaterialActionMenu } from '../action-menu/action-menu';
 import { ReaderPresentation } from './reader-presentation';
 
 @Component({
   selector: 'reader-controls',
-  imports: [MatButtonModule],
+  imports: [NgTemplateOutlet, MatButtonModule, MatMenuModule, MaterialActionMenu],
   template: `
     @if (reader().headings().length) {
       <div class="reader-actions">
-        <button matButton (click)="reader().expandAll()">Expand all</button>
+        @if (!menuControls()) {
+          <button matButton (click)="reader().expandAll()">Expand all</button>
+        }
         @for (heading of reader().headings(); track heading.key; let index = $index) {
           @if (heading.collapsible) {
             <button
@@ -28,9 +33,28 @@ import { ReaderPresentation } from './reader-presentation';
           <button matButton (click)="reader().showFull()">Show full document</button
           ><span role="status">Focused: {{ reader().headings()[reader().focused()!].title }}</span>
         }
+        @if (menuControls()) {
+          <button class="document-tools" matButton aria-label="Document tools"
+            [matMenuTriggerFor]="tools" workbenchActionMenu><span aria-hidden="true">⋯</span></button>
+          <mat-menu #tools="matMenu" xPosition="before" [hasBackdrop]="false">
+            <button mat-menu-item (click)="outlineOpen.set(!outlineOpen())">
+              {{ outlineOpen() ? 'Hide document outline' : 'Document outline' }}
+            </button>
+            <button mat-menu-item (click)="reader().expandAll()">Expand all</button>
+          </mat-menu>
+        }
       </div>
-      <details class="document-outline">
-        <summary>Document outline</summary>
+      @if (menuControls()) {
+        @if (outlineOpen()) {
+          <div class="document-outline"><ng-container [ngTemplateOutlet]="outline" /></div>
+        }
+      } @else {
+        <details class="document-outline">
+          <summary>Document outline</summary>
+          <ng-container [ngTemplateOutlet]="outline" />
+        </details>
+      }
+      <ng-template #outline>
         <nav aria-label="Document outline">
           <ol>
             @for (heading of reader().headings(); track heading.key; let index = $index) {
@@ -67,7 +91,7 @@ import { ReaderPresentation } from './reader-presentation';
             }
           </ol>
         </nav>
-      </details>
+      </ng-template>
     }
   `,
   styles: `
@@ -85,6 +109,11 @@ import { ReaderPresentation } from './reader-presentation';
     .document-outline {
       border-block: 1px solid #8885;
       padding: 0.4rem 0;
+    }
+    .document-tools {
+      margin-inline-start: auto;
+      min-width: 44px;
+      font-size: 1.35rem;
     }
     summary {
       font: 0.8rem system-ui;
@@ -121,6 +150,8 @@ import { ReaderPresentation } from './reader-presentation';
 })
 export class ReaderControls {
   readonly reader = input.required<ReaderPresentation>();
+  readonly menuControls = input(false);
+  readonly outlineOpen = signal(false);
   readonly quick = computed(() =>
     this.reader().typed()
       ? this.reader()

@@ -216,7 +216,7 @@ class SharingDistributionIntegrationTest : StringSpec({
     "CD3 front-only defaults withhold information across every player projection and preserve it through lifecycle changes and restart" {
         val (player, device) = paired()
         sources().source = sources().source!!.let { it.copy(visible = it.visible.copy(
-            summary = "CD3_SECRET_SUMMARY", tags = listOf("CD3_SECRET_TAG"), backText = "CD3_SECRET_BACK", stats = workbench.preparation.api.PreparedStats(ac = "CD5_SECRET_AC", sections = listOf(workbench.preparation.api.PreparedStatSection("CD5_SECRET_SECTION", listOf(workbench.preparation.api.PreparedStatEntry(text = "CD5_SECRET_ENTRY"))))))) }
+            summary = "PUBLIC_SUMMARY", tags = listOf("CD3_SECRET_TAG"), backText = "CD3_SECRET_BACK", stats = workbench.preparation.api.PreparedStats(ac = "CD5_SECRET_AC", sections = listOf(workbench.preparation.api.PreparedStatSection("CD5_SECRET_SECTION", listOf(workbench.preparation.api.PreparedStatEntry(text = "CD5_SECRET_ENTRY"))))))) }
         val reviewed = distribution().preview(campaign, PreviewSharedCard(session, item)).getOrNull()!!
         val req = DistributeCard(UUID.randomUUID(), session, item, reviewed.fingerprint, SharingMode.INVENTORY, null)
         val card = distribution().distribute(campaign, req).getOrNull()!!
@@ -224,22 +224,29 @@ class SharingDistributionIntegrationTest : StringSpec({
         val mapper = context!!.getBean(ObjectMapper::class.java)
         fun safe(value: Any) {
             val wire = mapper.writeValueAsString(value)
-            listOf("CD3_SECRET_BACK", "CD3_SECRET_SUMMARY", "CD3_SECRET_TAG", "CD5_SECRET_AC", "CD5_SECRET_SECTION", "CD5_SECRET_ENTRY").forEach { wire.contains(it) shouldBe false }
+            listOf("CD3_SECRET_BACK", "CD3_SECRET_TAG", "CD5_SECRET_AC", "CD5_SECRET_SECTION", "CD5_SECRET_ENTRY").forEach { wire.contains(it) shouldBe false }
         }
         val organization = context!!.getBean(OrganizationService::class.java)
         safe(collections().collections(campaign, device.credential).getOrNull()!!)
         val layout = collections().layout(campaign, device.credential, card.id).getOrNull()!!
         safe(layout)
+        layout.front.lines.filter { it.field == "summary" }.joinToString("") { it.text } shouldBe "PUBLIC_SUMMARY"
         layout.back.lines.any { it.text == "Back not revealed" } shouldBe true
         val pile = organization.organizeGroup(campaign, OrganizeCollection("CREATE", name = "Hidden")).getOrNull()!!.piles.last()
         safe(organization.organizeGroup(campaign, device.credential, OrganizeCollection("MOVE", card = card.id, pile = pile.id)).getOrNull()!!)
         val lifecycle = context!!.getBean(CardLifecycleService::class.java)
         safe(lifecycle.claim(campaign, device.credential, card.id).getOrNull()!!)
+        val returned = lifecycle.returnToGroup(campaign, device.credential, card.id).getOrNull()!!
+        safe(returned)
+        returned.visible.summary shouldBe "PUBLIC_SUMMARY"
+        safe(lifecycle.claim(campaign, device.credential, card.id).getOrNull()!!)
+
         safe(organization.organize(campaign, device.credential, OrganizeCollection("CREATE", name = "Personal hidden")).getOrNull()!!)
         lifecycle.transfer(campaign, card.id, TransferSharedCard(null)).getOrNull()!!.backRevealed shouldBe false
         context!!.close(); context = start(); sources().source = null
         val read = collections().collections(campaign, device.credential).getOrNull()!!.group.cards.single { it.id == card.id }
         safe(read)
+        read.visible.summary shouldBe "PUBLIC_SUMMARY"
         read.backRevealed shouldBe false
         distribution().distribute(campaign, req).getOrNull()!!.visible.backText shouldBe "CD3_SECRET_BACK"
         distribution().collection(campaign, null).getOrNull()!!.cards.single { it.id == card.id }.visible.tags shouldBe listOf("CD3_SECRET_TAG")
@@ -514,6 +521,96 @@ class SharingDistributionIntegrationTest : StringSpec({
             distribution().distribute(campaign,req).getOrNull() shouldBe card
         } finally { pool.shutdownNow() }
     }
+    "claimed inventory returns once and can be claimed again" {
+        val (owner, device) = paired()
+        val (_, stranger) = paired()
+        val lifecycle = context!!.getBean(CardLifecycleService::class.java)
+        val store = context!!.getBean(SharedCardStore::class.java)
+        val card = distribution().distribute(campaign, request().copy(revealBack=false)).getOrNull()!!
+        lifecycle.claim(campaign, device.credential, card.id).isRight() shouldBe true
+        collections().collections(campaign, device.credential).getOrNull()!!.returnableCardIds.contains(card.id) shouldBe true
+        lifecycle.returnToGroup(campaign, stranger.credential, card.id).isLeft() shouldBe true
+        lifecycle.returnToGroup(campaign, device.credential, card.id).getOrNull()!!.id shouldBe card.id
+        store.retained(campaign, card.id)!!.recipient shouldBe null
+        store.retained(campaign, card.id)!!.card.backRevealed shouldBe false
+        lifecycle.returnToGroup(campaign, device.credential, card.id).isLeft() shouldBe true
+        lifecycle.claim(campaign, stranger.credential, card.id).isRight() shouldBe true
+        lifecycle.returnToGroup(campaign, device.credential, card.id).isLeft() shouldBe true
+        val gift = distribution().distribute(campaign, request(owner.id)).getOrNull()!!
+        lifecycle.returnToGroup(campaign, device.credential, gift.id).getOrNull()!!.id shouldBe gift.id
+        lifecycle.transfer(campaign, card.id, TransferSharedCard(owner.id)).isRight() shouldBe true
+        lifecycle.returnToGroup(campaign, device.credential, card.id).getOrNull()!!.id shouldBe card.id
+    }
+    "all owned active inventory is returnable regardless of acquisition and preserves placement and disclosure" {
+        val (owner, device) = paired()
+        val (next, stranger) = paired()
+        val life = context!!.getBean(CardLifecycleService::class.java)
+        val org = context!!.getBean(OrganizationService::class.java)
+        val store = context!!.getBean(SharedCardStore::class.java)
+        val pile = org.organize(campaign, device.credential, OrganizeCollection("CREATE", name="Equipment")).getOrNull()!!.piles.last()
+        val anchor = distribution().distribute(campaign, request(owner.id)).getOrNull()!!
+        org.organize(campaign, device.credential, OrganizeCollection("MOVE", card=anchor.id, pile=pile.id)).isRight() shouldBe true
+        for (revealed in listOf(false, true)) {
+            for (route in listOf("gift", "claim", "transfer")) {
+                val card = distribution().distribute(campaign, request(if (route == "gift") owner.id else null).copy(revealBack=revealed)).getOrNull()!!
+                when (route) {
+                    "claim" -> life.claim(campaign, device.credential, card.id).isRight() shouldBe true
+                    "transfer" -> life.transfer(campaign, card.id, TransferSharedCard(owner.id)).isRight() shouldBe true
+                }
+                org.organize(campaign, device.credential, OrganizeCollection("MOVE", card=card.id, pile=pile.id)).isRight() shouldBe true
+                org.organize(campaign, device.credential, OrganizeCollection("COVER", card=card.id, pile=pile.id)).isRight() shouldBe true
+                collections().collections(campaign, device.credential).getOrNull()!!.returnableCardIds.contains(card.id) shouldBe true
+                val before = store.retained(campaign, card.id)!!.card
+                life.returnToGroup(campaign, device.credential, card.id).isRight() shouldBe true
+                val returned = store.retained(campaign, card.id)!!
+                returned.recipient shouldBe null
+                returned.card shouldBe before.copy(pile=null)
+                collections().collections(campaign, device.credential).getOrNull()!!.mine.piles.find { it.id == pile.id }!!.cover shouldBe anchor.id
+                life.claim(campaign, stranger.credential, card.id).isRight() shouldBe true
+                val stale = store.retained(campaign, card.id)
+                life.returnToGroup(campaign, device.credential, card.id).isLeft() shouldBe true
+                store.retained(campaign, card.id) shouldBe stale
+            }
+        }
+        val handout = distribution().distribute(campaign, request(owner.id).copy(mode=SharingMode.HANDOUT)).getOrNull()!!
+        val removed = distribution().distribute(campaign, request(owner.id)).getOrNull()!!
+        life.remove(campaign, device.credential, removed.id).isRight() shouldBe true
+        val owned = distribution().distribute(campaign, request(owner.id)).getOrNull()!!
+        val before = store.retained(campaign, owned.id)
+        listOf(handout.id, removed.id).forEach { id ->
+            collections().collections(campaign, device.credential).getOrNull()!!.returnableCardIds.contains(id) shouldBe false
+            life.returnToGroup(campaign, device.credential, id).isLeft() shouldBe true
+        }
+        life.returnToGroup(other, device.credential, owned.id).isLeft() shouldBe true
+        life.returnToGroup(campaign, stranger.credential, owned.id).isLeft() shouldBe true
+        life.returnToGroup(campaign, null, owned.id).isLeft() shouldBe true
+        store.retained(campaign, owned.id) shouldBe before
+        life.transfer(campaign, owned.id, TransferSharedCard(next.id)).isRight() shouldBe true
+        life.returnToGroup(campaign, device.credential, owned.id).isLeft() shouldBe true
+        sharing().deleteDevice(campaign, stranger.identity.player, stranger.identity.device).isRight() shouldBe true
+        life.returnToGroup(campaign, stranger.credential, owned.id).isLeft() shouldBe true
+    }
+    "competing return and DM transfer preserve serialized ownership" {
+        val (owner, device) = paired()
+        val (next, _) = paired()
+        val life = context!!.getBean(CardLifecycleService::class.java)
+        val store = context!!.getBean(SharedCardStore::class.java)
+        repeat(5) {
+            val card = distribution().distribute(campaign, request(owner.id)).getOrNull()!!
+            val go = CountDownLatch(1)
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val returned = pool.submit<Boolean> { go.await(); life.returnToGroup(campaign, device.credential, card.id).isRight() }
+                val transferred = pool.submit<Boolean> { go.await(); life.transfer(campaign, card.id, TransferSharedCard(next.id)).isRight() }
+                go.countDown()
+                val didReturn = returned.get(10, TimeUnit.SECONDS)
+                transferred.get(10, TimeUnit.SECONDS) shouldBe true
+                store.retained(campaign, card.id)!!.recipient shouldBe next.id
+                jdbc().queryForObject("SELECT count(*) FROM sharing.card_event WHERE card=? AND kind='RETURNED'", Long::class.java, card.id) shouldBe if (didReturn) 1L else 0L
+                life.returnToGroup(campaign, device.credential, card.id).isLeft() shouldBe true
+            } finally { pool.shutdownNow() }
+        }
+    }
     "lifecycle enforces mode owner campaign and credential and keeps removal terminal" {
         val (owner,device)=paired(); val (_,stranger)=paired()
         val lifecycle=context!!.getBean(CardLifecycleService::class.java)
@@ -599,6 +696,11 @@ class SharingDistributionIntegrationTest : StringSpec({
         post(dm,"$path/claim").statusCode() shouldBe 409
         post(port,"$path/claim").let { it.statusCode() shouldBe 200; it.headers().firstValue("Cache-Control").orElse("") shouldBe "no-store" }
         post(port,"$path/claim").statusCode() shouldBe 409
+        post(port,"$path/return-to-group",null).statusCode() shouldBe 401
+        post(port,"$path/return-to-group",json=false).statusCode() shouldBe 415
+        post(port,"$path/return-to-group").statusCode() shouldBe 200
+        post(port,"$path/return-to-group").statusCode() shouldBe 409
+        post(port,"$path/claim").statusCode() shouldBe 200
         post(port,"$path/remove").statusCode() shouldBe 200
         post(port,"$path/restore").statusCode() shouldBe 404
         post(port,"/api/campaigns/$campaign/sharing/cards/${card.id}/restore").statusCode() shouldBe 404

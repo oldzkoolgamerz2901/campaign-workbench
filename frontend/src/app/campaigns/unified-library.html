@@ -8,27 +8,24 @@
   >
     <button headerActions matButton (click)="management.set(!management())">Manage campaign</button>
   </workbench-header>
-  @if (management()) {
-    <campaign-controls (close)="management.set(false); state.reload()" />
-  }
-  @if (research.returnTo()) {
-    <button matButton (click)="returnToWrite()">Return to Write</button>
-  }
+  <campaign-controls [opened]="management()" (close)="management.set(false); state.reload()" />
   <div class="library-tools">
     <library-filters searchLabel="Search Library" [ready]="!!state.campaign() && !state.sourceBusy()" />
-    <button
-      matButton="filled"
-      [disabled]="!state.campaign() || state.sourceBusy()"
-      (click)="state.refresh()"
-    >
-      {{ state.refreshing() ? 'Refreshing…' : 'Refresh Markdown' }}
-    </button>
-    <markdown-updates />
-    @if (state.error()) {
-      <button matButton [disabled]="state.loading() || state.sourceBusy()" (click)="state.reload()">
-        Reload catalogue
+    <div class="markdown-actions" role="group" aria-label="Markdown actions">
+      <button
+        matButton="filled"
+        [disabled]="!state.campaign() || state.sourceBusy()"
+        (click)="state.refresh()"
+      >
+        {{ state.refreshing() ? 'Refreshing…' : 'Refresh Markdown' }}
       </button>
-    }
+      <markdown-updates />
+      @if (state.error()) {
+        <button matButton [disabled]="state.loading() || state.sourceBusy()" (click)="state.reload()">
+          Reload catalogue
+        </button>
+      }
+    </div>
   </div>
   @if (state.error()) {
     <p class="feedback" role="alert">{{ state.error() }}</p>
@@ -120,18 +117,43 @@
                 {{ state.adding() ? 'Adding…' : 'Add to session' }}
               </button>
             }
-            <button matButton (click)="choosing.set(!choosing()); context.reload()">
-              Choose another session
-            </button>
           </div>
-          <p>Destination: {{ destinationTitle() }}</p>
           <library-adventure [state]="state" />
-          <card-fit-feedback [issues]="entry.fitIssues ?? []" />
           @if (!entry.ready || entry.conflicts?.length) {
-            <p>
-              Preparation blocked. Inspect Details and correct the document in Write or resolve
-              conflicting Source identities.
-            </p>
+            <section class="preparation-warning" aria-label="Preparation blocked">
+              <strong>Preparation blocked.</strong>
+              @if (entry.preparationIssues?.length) {
+                <ul>
+                  @for (issue of entry.preparationIssues; track issue) {
+                    <li>{{ issue }}</li>
+                  }
+                </ul>
+              }
+              @if (entry.conflicts?.length) {
+                <p>Resolve conflicting source identities in the campaign files, then refresh Markdown.</p>
+                @if (!entry.draft) {
+                  <div class="document-actions">
+                    @for (source of entry.sources; track source.path) {
+                      @if (source.capture && (entry.sources?.length ?? 0) > 1) {
+                        <button matButton (click)="state.open(entry, source.path)">
+                          Inspect {{ source.path }}
+                        </button>
+                      }
+                    }
+                  </div>
+                }
+              } @else if (entry.classification?.metadata?.purpose && entry.classification?.metadata?.purpose !== 'session') {
+                <p>To prepare this source, update its purpose in the campaign file and refresh Markdown.</p>
+              } @else {
+                <p>Use Edit in Write to correct the document before adding it.</p>
+              }
+            </section>
+          }
+          <card-fit-feedback [issues]="entry.fitIssues ?? []" />
+          @for (source of entry.sources; track source.path) {
+            @if (source.state === 'unavailable') {
+              <p class="document-notice">Source file missing · {{ source.path }}</p>
+            }
           }
           @if (state.stale()) {
             <p>
@@ -141,13 +163,13 @@
               Reload selected document
             </button>
           }
-          @if (choosing()) {
+          @if (choosing() && !state.session()) {
             <section class="session-chooser" aria-label="Choose destination session">
               <h3>Choose or create a destination</h3>
               @for (session of context.sessions(); track session.id) {
                 <button matButton (click)="context.select(session.id)">{{ session.title }}</button>
               }
-              <button matButton (click)="context.select('')">Clear session selection</button>
+              <button matButton (click)="choosing.set(false)">Cancel</button>
               <form (ngSubmit)="create()">
                 <label
                   >New session title<input
@@ -161,54 +183,10 @@
               </form>
             </section>
           }
-          <details>
-            <summary>Details</summary>
-            <p>
-              Card: {{ entry.card ?? 'No declared identity' }} ·
-              {{ entry.draft ? 'Saved card revision ' + entry.revision : 'Captured Source' }}
-            </p>
-            @for (source of entry.sources; track source.path) {
-              <p>
-                {{ source.path }} · {{ source.state }} · Capture:
-                {{ source.capture ?? 'Unavailable' }}
-              </p>
-              @if (entry.sources!.length > 1 && !entry.draft) {
-                <button matButton (click)="state.open(entry, source.path)">
-                  Inspect {{ source.path }}
-                </button>
-              }
-            }
-            @if (state.document()?.draft?.origin; as origin) {
-              <p>
-                Original Source evidence: {{ origin.path }} · Campaign: {{ origin.campaign }} ·
-                Capture: {{ origin.capture }} · Hash: {{ origin.hash }}
-              </p>
-              @for (issue of origin.issues; track $index) {
-                <p>{{ issue }}</p>
-              }
-            }
-            @if (state.document()?.draft?.recovery; as recovery) {
-              <p>
-                Recovered from workspace {{ recovery.workspace }} · Original document
-                {{ recovery.draft }} revision {{ recovery.revision }}
-              </p>
-            }
-            @for (issue of state.document()?.draftPreview?.pathIssues; track $index) {
-              <p>{{ issue }}</p>
-            }
-            @for (conflict of entry.conflicts; track $index) {
-              <p>{{ conflict }}</p>
-            }
-            @for (issue of entry.classification?.issues; track $index) {
-              <p>{{ issue.message }}</p>
-            }
-          </details>
           @if (entry.classification?.metadata?.backText; as back) {
             <details>
               <summary>Card back text</summary>
-              <p class="back-text" style="white-space: pre-wrap; overflow-wrap: anywhere">
-                {{ back }}
-              </p>
+              <p class="back-text">{{ back }}</p>
             </details>
           }
           <nav aria-label="Library reading mode">
@@ -256,6 +234,7 @@
           } @else if (document.draftPreview; as preview) {
             <draft-reader
               [preview]="preview.preview"
+              [menuControls]="true"
               [checkedLinks]="preview.checkedLinks ?? []"
               (followTarget)="follow($event)"
             />
@@ -267,7 +246,7 @@
                 </p>
               }
             }
-            <reader-controls [reader]="presentation" />
+            <reader-controls [reader]="presentation" [menuControls]="true" />
             <div
               [readerPresentation]="source.capture + ':' + source.path"
               [sections]="source.sections"

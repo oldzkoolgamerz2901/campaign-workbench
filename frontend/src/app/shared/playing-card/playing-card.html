@@ -40,7 +40,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
           <circle cx="12" cy="12" r="2.5" />
-          @if (textVisible()) { <path d="M4 3l16 18" /> }
+          @if (textVisible()) {
+            <path d="M4 3l16 18" />
+          }
         </svg>
         <span class="control-tooltip" aria-hidden="true">{{ textAction }}</span>
       </button>
@@ -80,7 +82,20 @@
     @if (side() === 'front') {
       <artwork-image [source]="artwork()" [local]="localArtwork()" />
     }
-    @if (layout(); as geometry) {
+    @if (steadyPreview()) {
+      @for (frame of previewFrames(); track frame) {
+        <card-layout-renderer
+          [layout]="frame.layout"
+          [side]="side()"
+          [textVisible]="textVisible()"
+          [showStatus]="false"
+          [class.staged]="frame !== visibleFrame()"
+          [attr.aria-hidden]="frame !== visibleFrame() ? 'true' : null"
+          [label]="(side() === 'front' ? 'Card front: ' : 'Card back: ') + frame.title"
+          (checked)="previewChecked(frame, $event)"
+        />
+      }
+    } @else if (layout(); as geometry) {
       <card-layout-renderer
         [layout]="geometry"
         [side]="side()"
@@ -90,7 +105,7 @@
         (checked)="status.set($event)"
       />
     }
-    @if (status() !== 'ready' && (side() === 'back' || textVisible())) {
+    @if (status() !== 'ready' && (!steadyPreview() || status() !== 'checking') && (side() === 'back' || textVisible())) {
       <div class="fallback" [class.front]="side() === 'front'">
         @if (side() === 'back') {
           <h3>{{ title() || 'Untitled card' }}</h3>
@@ -129,32 +144,38 @@
   (touchstart)="$event.stopPropagation()"
   (click)="$event.stopPropagation()"
   (keydown)="$event.stopPropagation()"
-><ng-content select="[cardFooterActions]" /></div>
+>
+  <ng-content select="[cardFooterActions]" />
+</div>
 <dialog
   #sideReader
   aria-label="Card details"
   (close)="restoreDetailsFocus()"
-  (pointerdown)="$event.stopPropagation()"
+  (pointerdown)="detailsPointerStart($event)"
+  (pointerup)="detailsPointerEnd($event)"
+  (pointercancel)="detailsPointerCancel($event)"
   (mousedown)="$event.stopPropagation()"
   (touchstart)="$event.stopPropagation()"
-  (click)="$event.stopPropagation()"
+  (click)="detailsClick($event)"
   (keydown)="$event.stopPropagation()"
 >
-  <button type="button" (click)="closeDetails()">Close details</button>
   <h3>{{ title() || 'Untitled card' }}</h3>
-  <p>{{ type() || 'Untyped' }}</p>
-  @if (quote()) { <blockquote class="plain">{{ quote() }}</blockquote> }
-  @if (backRevealed() && summary()) { <p class="plain">{{ summary() }}</p> }
-  @if (backRevealed() && tags().length) {
-    <ul aria-label="Card tags">
-      @for (tag of tags(); track $index) { <li>{{ tag }}</li> }
-    </ul>
+  <h4>Back information</h4>
+  <p
+    class="plain"
+    data-details-back
+    [textContent]="backRevealed() ? backText() || (stats() ? 'No back text' : 'No back information') : 'Back not revealed'"
+  ></p>
+  @if (backRevealed() && stats(); as values) {
+    <stats-reader [value]="values" />
   }
   @if (detailsImage() || localDetailsImage()) {
-    <artwork-image class="details-image" [source]="detailsImage()" [local]="localDetailsImage()"
-      [uncropped]="true" label="Additional card image" />
+    <artwork-image
+      class="details-image"
+      [source]="detailsImage()"
+      [local]="localDetailsImage()"
+      [uncropped]="true"
+      label="Additional card image"
+    />
   }
-  <h4>Back information</h4>
-  <p class="plain" data-details-back>{{ backRevealed() ? (backText() || (stats() ? 'No back text' : 'No back information')) : 'Back not revealed' }}</p>
-  @if (backRevealed() && stats(); as values) { <stats-reader [value]="values" /> }
 </dialog>

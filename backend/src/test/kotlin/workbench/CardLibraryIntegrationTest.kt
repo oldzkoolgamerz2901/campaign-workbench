@@ -570,6 +570,9 @@ class CardLibraryIntegrationTest : StringSpec({
     "HTTP contracts expose unified reads, filters, associated editing and stale capture errors" {
         val (campaign, path) = fresh("http")
         Files.writeString(path.resolve("one.md"), raw(UUID.randomUUID()))
+        val referenceSource = raw(UUID.randomUUID(), "Reference", "# Campaign guidance")
+            .replace("purpose: session", "purpose: guidance")
+        Files.writeString(path.resolve("reference.md"), referenceSource)
         val version = capture(campaign)
         val port = (context as WebServerApplicationContext).webServer!!.port
         val client = HttpClient.newHttpClient()
@@ -582,8 +585,12 @@ class CardLibraryIntegrationTest : StringSpec({
         val response = request("?query=Original&types=npc&tags=HARBOUR")
         response.statusCode() shouldBe 200
         mapper.readValue(response.body(), CardLibrary::class.java).entries.single().sources.single().syncState shouldBe NEW
+        val reference = mapper.readValue(request("?query=Reference").body(), CardLibrary::class.java).entries.single()
+        reference.ready shouldBe false
+        reference.preparationIssues shouldBe listOf("The card purpose must be Session to add it to a session.")
         request("/edit-source", EditLibrarySource(version, "one.md")).statusCode() shouldBe 200
-        val entry = library().list(campaign).getOrNull()!!.entries.single()
+        val entry = library().list(campaign).getOrNull()!!.entries.single { it.draft != null }
+        entry.preparationIssues shouldBe emptyList()
         request("/document?key=${entry.key}&capture=$version&draft=${entry.draft}&revision=0").statusCode() shouldBe 200
         val draft = writing().open(campaign, entry.draft!!).getOrNull()!!
         val linked = writing().save(campaign, draft.id, SaveDraft(0, draft.fields.copy(body = "# Heading\n[local](#heading) [external](https://example.com) [unsafe](javascript:alert)"))).getOrNull()!!

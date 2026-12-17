@@ -9,7 +9,7 @@ async function flip(card: Locator, text: string) {
   const show = card.getByRole('button', { name: 'Show text', exact: true });
   if (await show.isVisible()) await show.click();
   await expect(card.locator('svg [data-field="quote"]')).toContainText(['Every visitor has a story.']);
-  await expect(card.locator('svg [data-field="tags"], svg [data-field="summary"], svg [data-field="type"]')).toHaveCount(0);
+  await expect(card.locator('svg [data-field="tags"], svg [data-field="type"]')).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
   await card.getByRole('button', { name: 'Hide text', exact: true }).press('Enter');
   await expect(card.locator('card-layout-renderer svg')).toBeHidden();
@@ -115,6 +115,7 @@ test('flips in all six views, resets on changed views and preserves frozen recov
     await expect(hide.locator('.control-tooltip')).toBeVisible();
 
     await expect(card.locator('script, b')).toHaveCount(0);
+    await page.getByRole('navigation', { name: 'Editing tabs' }).getByRole('button', { name: 'Card', exact: true }).click();
     await page.getByLabel('Card back text', { exact: true }).fill('Changed working back.');
     await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
@@ -144,17 +145,6 @@ test('flips in all six views, resets on changed views and preserves frozen recov
       .getByRole('button', { name: 'Card', exact: true })
       .click();
     await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
-    // Contextual reference panel is shared by Write/Prepare/Play.
-    await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}&session=${session.id}`);
-    await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Library', exact: true })
-      .click();
-    await page
-      .locator('library-references')
-      .getByRole('button', { name: /Mira.*npc/ })
-      .click();
-    await flip(page.locator('library-references playing-card'), 'Changed working back.');
     // Live Prepare and Play use the latest saved revision.
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&view=prepare`);
     await page
@@ -245,8 +235,8 @@ test('captured Source backs, failed layouts and missing fonts remain readable', 
     await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText(
       'Source card',
     );
-    await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText('Every visitor has a story.');
-    await page.getByRole('button', { name: 'Close details' }).click();
+    await expect(page.getByRole('dialog', { name: 'Card details' })).not.toContainText('Every visitor has a story.');
+    await page.keyboard.press('Escape');
     await card.getByRole('button', { name: 'Flip to back' }).press('Enter');
     await card.getByRole('button', { name: 'Details' }).click();
     await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText(
@@ -270,7 +260,7 @@ test('captured Source backs, failed layouts and missing fonts remain readable', 
     await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText(
       'Source card',
     );
-    await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText('Every visitor has a story.');
+    await expect(page.getByRole('dialog', { name: 'Card details' })).not.toContainText('Every visitor has a story.');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -144,6 +144,29 @@ describe('Unified Library destinations and representation safety', () => {
     expect(state.error()).toBe('');
   });
 
+  it('uses unfiltered issues for review attention and discards checks after a campaign switch', async () => {
+    await state.bind('campaign', 'one');
+    await state.search('Alpha');
+    sources.refreshLibrary.mockReturnValue(of({}));
+    const issue = { ...entry, classification: { issues: [{ message: 'Invalid metadata' }] } };
+    api.listLibraryCards.mockReturnValue(of({ capture: 'capture', entries: [issue] }));
+    await state.refresh();
+    expect(api.listLibraryCards.mock.lastCall?.[1]).toBeUndefined();
+    expect(state.markdownAttention()).toBe(true);
+
+    api.listLibraryCards.mockReturnValue(of({ capture: 'capture', entries: [] }));
+    await state.checkMarkdownAttention();
+    expect(state.markdownAttention()).toBe(false);
+
+    const delayed = new Subject<{ capture: string; entries: unknown[] }>();
+    api.listLibraryCards.mockReturnValueOnce(delayed);
+    const checking = state.checkMarkdownAttention();
+    await state.bind('other', '');
+    delayed.next({ capture: 'capture', entries: [issue] });
+    await checking;
+    expect(state.markdownAttention()).toBe(false);
+  });
+
   it('reads the exact Draft ID/revision and capture, with Document selected first', async () => {
     await state.bind('campaign', '');
     state.mode.set('card');

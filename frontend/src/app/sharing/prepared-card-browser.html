@@ -17,14 +17,10 @@
     <button matButton type="button" [disabled]="!title() && !type()" (click)="clear()">Clear</button>
   </div>
 </div>
-<div class="source-tray" cdkScrollable cdkDropList [cdkDropListSortingDisabled]="true">
+<div class="source-tray" cdkScrollable>
   @for (item of visibleItems(); track item.id) {
     @let card = item.visible;
-    <div
-      class="source-entry"
-      [sharingDrag]="{ kind: 'source', id: item.id }"
-      [dragDisabled]="!item.available || dragDisabled()"
-    >
+    <div class="source-entry">
       <playing-card
         [title]="card.title"
         [type]="card.type"
@@ -70,7 +66,7 @@
             }
           </ul>
           @if (item.outdated) {
-            <button type="button" [disabled]="dragDisabled()" (click)="reviewCopies.emit(item)">
+            <button type="button" [disabled]="reviewDisabled()" (click)="reviewCopies.emit(item)">
               Review outdated copies
             </button>
           }

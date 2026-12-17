@@ -114,9 +114,7 @@ playing-card {
   margin: 16px 0 8px;
 }
 .used-holder {
-  border: 2px dashed #829078;
   padding: 8px;
-  border-radius: 8px;
 }
 .card-shelf {
   display: flex;
@@ -138,7 +136,9 @@ playing-card {
   background: #20372a;
 }
 .cdk-drag-placeholder {
-  opacity: 0.25;
+  outline: 3px solid #e8bf65;
+  outline-offset: -3px;
+  opacity: 0.65;
 }
 dialog {
   width: min(1100px, calc(100vw - 32px));
@@ -191,16 +191,6 @@ dialog select {
   dialog {
     padding: 12px;
   }
-}
-
-.cdk-drop-list-receiving {
-  outline: 3px dashed #91cba0;
-  outline-offset: -3px;
-}
-.dragging .scene-slot,
-.dragging .cdk-drop-list-disabled {
-  outline: 2px dashed #d99183;
-  outline-offset: -3px;
 }
 
 .pile-heading {
@@ -321,32 +311,6 @@ dialog select {
   font-size: 1.15rem;
   flex: 1;
 }
-.tray-destinations {
-  display: flex;
-  gap: 8px;
-}
-.tray-target {
-  height: 44px;
-  min-width: 115px;
-  padding: 5px 10px;
-  border: 2px dashed #829078;
-  border-radius: 6px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.8rem;
-  overflow: hidden;
-}
-.tray-target small {
-  max-width: 150px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tray-target .cdk-drag-placeholder {
-  display: none;
-}
 .tray-status {
   flex: 0 0 auto;
 }
@@ -409,16 +373,7 @@ dialog select {
   .tray-heading h2 {
     flex: 1 1 60%;
   }
-  .tray-destinations {
-    order: 1;
-    width: 100%;
-    gap: 5px;
-  }
-  .tray-target {
-    flex: 1;
-    min-width: 0;
-    padding: 4px;
-  }
+
 }
 @media (max-width: 420px) {
   .pile-contents {
@@ -439,4 +394,18 @@ dialog select {
 }
 .pile-display:has(> .cdk-drag-placeholder) > .empty-slot {
   visibility: hidden;
+}
+
+.placement-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+.placement-dialog label {
+  display: grid;
+  gap: 4px;
+  margin-block: 12px;
+}
+
+.expanded-dialog {
+  box-sizing: border-box;
+  width: min(358px, calc(100vw - 32px));
 }

@@ -1,4 +1,4 @@
-import { drag } from './sharing-drag';
+import { claimCard, moveSharedCard } from './sharing-drag';
 import { test, expect, APIRequestContext } from '@playwright/test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -208,7 +208,7 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
           }),
         );
       const before = await headerPositions();
-      await second.getByRole('button', { name: /My Cards/ }).click();
+      await second.getByRole('button', { name: /^My Cards/ }).click();
       await expect(second.getByRole('heading', { name: 'My Cards', exact: true })).toBeVisible();
       expect(await headerPositions()).toEqual(before);
       await second.getByRole('button', { name: /Group Cards/ }).click();
@@ -247,8 +247,10 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     await expect(all.locator('.entry')).toHaveCount(1, { timeout: 10000 });
     await expect(expanded).toBeVisible();
     await expect(expanded.locator('article')).toHaveAttribute('data-side', 'back');
-    await expect(expanded.getByRole('button', { name: 'Close expanded card' })).toHaveCount(0);
+    await expect(expanded.getByRole('button', { name: 'Close card' })).toHaveCount(0);
     await expanded.locator('article').click();
+    await expect(expanded).toBeHidden();
+    await all.locator('.entry').first().locator('article').click();
     await expect(expanded).toBeVisible();
     await tablet.mouse.click(5, 5);
     await expect(expanded).not.toBeVisible();
@@ -257,24 +259,17 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     expect((await found.locator('article').boundingBox())!.width).toBe(stackedWidth);
     await expect(tablet.locator('body')).not.toHaveCSS('overflow', 'hidden');
     await tablet.screenshot({ path: info.outputPath('tablet-piles.png'), fullPage: true });
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByRole('button', { name: /My Cards/ }),
-    );
-    await tablet.getByRole('button', { name: /My Cards/ }).click();
+    await claimCard(tablet, tablet.locator('.tray [data-shared-card]'));
+    await expect(expanded).toBeHidden();
+    await tablet.getByRole('button', { name: /^My Cards/ }).click();
     await tablet.getByRole('button', { name: 'New pile', exact: true }).click();
     const personal = tablet.getByRole('dialog', { name: 'Organize collection' });
     await personal.getByLabel('Pile name').fill('Equipment');
     await personal.getByRole('button', { name: 'Save organization' }).click();
     await expect(tablet.getByRole('region', { name: 'Equipment', exact: true })).toBeVisible();
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByRole('region', { name: 'Equipment', exact: true }),
-    );
+    await moveSharedCard(tablet, tablet.locator('.tray [data-shared-card]'), 'Equipment');
     await expect(tablet.locator('.tray .entry')).toHaveCount(0);
-    await second.getByRole('button', { name: /My Cards/ }).click();
+    await second.getByRole('button', { name: /^My Cards/ }).click();
     await expect(second.getByRole('region', { name: 'Equipment', exact: true })).toContainText(
       '1 card',
       { timeout: 10000 },
@@ -316,7 +311,7 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     await second.getByLabel('Actions for pile Equipment').click();
     const pileMenu = second
       .getByRole('region', { name: 'Equipment', exact: true })
-      .locator('.pile-options');
+      .locator('.pile-heading .pile-options');
     await expect(pileMenu).toBeVisible();
     await expect(
       pileMenu.getByRole('button', { name: 'Move pile later', exact: true }),

@@ -84,17 +84,12 @@ test('research, author, prepare, plan, play and update preserve the same session
     const draftId = new URL(page.url()).searchParams.get('draft')!;
     await page.getByLabel('Markdown body').fill('# Keeper\nAuthored keeper revision one.');
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Library', exact: true })
-      .click();
-    const references = page.getByRole('region', { name: 'Library references' });
-    await references.getByRole('button', { name: 'Harbour arrival · scene', exact: true }).click();
-    await references.getByRole('button', { name: 'Open full document', exact: false }).click();
+    await mode(page, 'Library');
+    await page.getByRole('button', { name: 'Harbour arrival scene', exact: false }).click();
     await expect(reader).toContainText('Original harbour research.');
     await reader.getByRole('button', { name: 'Add to session', exact: true }).click();
     await expect(reader.getByText('In session', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Return to Write', exact: true }).click();
+    await page.goto(`/writing?campaign=${f.campaign.id}&session=${f.session.id}&draft=${draftId}`);
     await expect(page.getByLabel('Markdown body')).toHaveValue(
       '# Keeper\nAuthored keeper revision one.',
     );
@@ -152,7 +147,9 @@ test('research, author, prepare, plan, play and update preserve the same session
     await page.getByRole('button', { name: 'Harbour keeper npc', exact: false }).click();
     await reader.getByRole('button', { name: 'View in Prepare', exact: true }).click();
     await expect(prepared.getByText('Update available', { exact: true })).toHaveCount(0);
-    await expect(prepared.getByRole('button', { name: 'Use latest version', exact: true })).toHaveCount(0);
+    await expect(
+      prepared.getByRole('button', { name: 'Use latest version', exact: true }),
+    ).toHaveCount(0);
     await expect(prepared).toContainText('Authored keeper revision two.');
     const updated = await (await request.get(f.endpoint)).json();
     expect(updated.items.map((i: { id: string }) => i.id)).toEqual(
@@ -239,24 +236,17 @@ test('Write editor, preview and Prepare reader/notes scroll independently with k
     await page.goto(`/library?campaign=${f.campaign.id}&session=${f.session.id}`);
     await page.getByRole('button', { name: 'Harbour keeper npc', exact: false }).click();
     await page.getByRole('button', { name: 'Edit in Write', exact: true }).click();
-    await page.getByRole('button', { name: 'Full document', exact: true }).click();
     for (const width of [1280, 1440, 390]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
       const editor = page.locator('.draft-editor'),
-        preview = page.getByRole('region', { name: 'Supporting content', exact: true });
-      await expect(
-        preview.getByText('Detailed harbour research 39.', { exact: true }),
-      ).toBeVisible();
-      await editor.evaluate((node) => (node.scrollTop = 0));
-      await preview.evaluate((node) => {
-        node.focus();
-      });
-      await expect(preview).toHaveAttribute('tabindex', '0');
-      await page.keyboard.press('PageDown');
-      await expect.poll(() => preview.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
-      await settledScroll(preview);
-      expect(await editor.evaluate((node) => node.scrollTop)).toBe(0);
-      await preview.evaluate((node) => (node.scrollTop = 0));
+        preview = page.getByRole('complementary', { name: 'Card preview', exact: true });
+      await expect(preview.locator('playing-card')).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Supporting panel modes' })).toHaveCount(0);
+      if (width > 650) {
+        const editorBox = await editor.boundingBox(),
+          previewBox = await preview.boundingBox();
+        expect(Math.abs(editorBox!.y - previewBox!.y)).toBeLessThan(2);
+      }
       await page
         .getByRole('navigation', { name: 'Editing tabs' })
         .getByRole('button', { name: 'Card', exact: true })

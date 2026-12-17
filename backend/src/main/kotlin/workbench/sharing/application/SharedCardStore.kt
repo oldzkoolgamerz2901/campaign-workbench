@@ -23,6 +23,7 @@ interface SharedCardStore {
     fun recordCopyUpdate(campaign: UUID, operation: UUID, intent: String)
     fun updateCopy(campaign: UUID, copy: ActiveCopy, source: CopyUpdateContent, revealStats: Boolean)
     fun retained(campaign: UUID, card: UUID): RetainedSharedCard?
+    fun returnableCardIds(campaign: UUID, player: UUID): Set<UUID>
     fun transition(campaign: UUID, card: UUID, recipient: UUID?, state: String, kind: String, now: Instant): SharedCardData
     fun reveal(campaign: UUID, card: UUID, disclosure: BackDisclosure, now: Instant): SharedCardData
     fun operation(campaign: UUID, operation: UUID): Pair<DistributeCard, UUID?>?

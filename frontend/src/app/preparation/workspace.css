@@ -68,7 +68,6 @@
 .desk-tools button {
   font-size: 0.72rem;
 }
-.campaign-panel,
 .session-picker {
   position: absolute;
   z-index: 10;
@@ -81,9 +80,6 @@
   width: min(760px, calc(100% - 40px));
   max-height: calc(100dvh - 200px);
   overflow: auto;
-}
-.campaign-panel {
-  width: min(640px, calc(100% - 40px));
 }
 .session-picker header {
   display: flex;
@@ -285,15 +281,6 @@
   font-size: 0.75rem;
   margin-bottom: 1rem;
 }
-.session-details {
-  border-top: 1px solid #b5b69f;
-  margin-top: 1rem;
-  padding-top: 0.8rem;
-  font-size: 0.8rem;
-}
-.session-details label {
-  margin-top: 0.8rem;
-}
 .muted,
 .empty-campaign {
   font-size: 0.8rem;
@@ -442,7 +429,6 @@ button:disabled {
 .read-details > button {
   float: right;
 }
-.reading-desk .campaign-panel,
 .reading-desk .session-picker {
   top: 48px;
 }
@@ -463,11 +449,9 @@ button:disabled {
   font: inherit;
 }
 
-.campaign-panel,
 .session-picker {
   top: 108px;
 }
-.reading-desk .campaign-panel,
 .reading-desk .session-picker {
   top: 108px;
 }
@@ -545,4 +529,18 @@ button:disabled {
   .working-area:not(.reading-table) .reading-support > .notes-page {
     max-height: 65vh;
   }
+}
+
+.session-editor {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+.session-editor section label {
+  display: block;
+  margin-top: 0.8rem;
+}
+.session-editor input,
+.session-editor textarea {
+  width: 100%;
 }

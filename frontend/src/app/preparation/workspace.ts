@@ -5,6 +5,7 @@ import {
   Component,
   HostListener,
   computed,
+  effect,
   inject,
   signal,
   OnDestroy,
@@ -102,8 +103,14 @@ export class Workspace implements OnDestroy {
   );
   private pendingPlay = false;
   readonly sessionDetailsOpen = signal(false);
-  readonly cardOpen = signal(false);
-  readonly planning = signal(false);
+  readonly prepareMode = signal<'document' | 'card' | 'planning'>('document');
+  readonly presentation = computed(() => {
+    const mode = this.prepareMode();
+    if (mode === 'planning' && !this.isScene()) return 'document';
+    if (mode === 'card' && !this.item()?.capturedSource?.classification?.metadata)
+      return 'document';
+    return mode;
+  });
   readonly unifiedLibraryOpen = signal(false);
   readonly libraryDestination = signal<{ campaign: string; session: string; title: string } | null>(
     null,
@@ -182,8 +189,7 @@ export class Workspace implements OnDestroy {
     if (this.busy()) return;
     this.sceneScroll = document.querySelector('.source-page')?.scrollTop ?? 0;
     this.inspectedScene.set(this.item()!.id);
-    this.planning.set(false);
-    this.cardOpen.set(false);
+    this.prepareMode.set('document');
     this.selectReader(id);
   }
   backToScene() {
@@ -194,7 +200,7 @@ export class Workspace implements OnDestroy {
     }
     this.selectReader(scene);
     this.inspectedScene.set(null);
-    this.planning.set(true);
+    this.prepareMode.set('planning');
     requestAnimationFrame(() => {
       const reader = document.querySelector('.source-page');
       if (reader) reader.scrollTop = this.sceneScroll;
@@ -215,13 +221,14 @@ export class Workspace implements OnDestroy {
   readonly notesOpen = signal(true);
   readonly notesScope = signal<'session' | 'item'>('session');
   readonly item = computed(
-    () => (this.state.display()?.items.find((i) => i.id === this.state.selectedItem()) as DisplayItem | undefined) ?? null,
+    () =>
+      (this.state.display()?.items.find((i) => i.id === this.state.selectedItem()) as
+        | DisplayItem
+        | undefined) ?? null,
   );
   readonly playPanel = signal<'notes' | 'document'>('notes');
   readonly sourceReader = viewChild<MarkdownView>('sourceReader');
-  readonly source = computed(
-    () => this.state.document(this.item()?.id) ?? null,
-  );
+  readonly source = computed(() => this.state.document(this.item()?.id) ?? null);
   readonly sourceHasTitle = computed(() => {
     const html = this.source()?.html;
     if (!html || !this.item()) return false;
@@ -238,6 +245,10 @@ export class Workspace implements OnDestroy {
   private routeEpoch = 0;
   private readerIntent = 0;
   constructor() {
+    effect(() => {
+      const available = this.presentation();
+      if (available !== this.prepareMode()) this.prepareMode.set(available);
+    });
     void this.initialize();
   }
   private async initialize() {
@@ -290,9 +301,8 @@ export class Workspace implements OnDestroy {
         applyView();
         return;
       }
-      this.planning.set(false);
+      this.prepareMode.set('document');
       this.inspectedScene.set(null);
-      this.cardOpen.set(false);
       this.campaignReady.set(false);
       this.playPanel.set('notes');
       this.notesOpen.set(true);
@@ -312,8 +322,7 @@ export class Workspace implements OnDestroy {
           const cached = this.state.current()?.id === id;
           await this.state.open(campaign, id);
           if (cached && epoch === this.routeEpoch) await this.state.refreshContent();
-        }
-        else if (this.state.current()) this.state.clear();
+        } else if (this.state.current()) this.state.clear();
         if (epoch !== this.routeEpoch) return;
         if (campaign) await this.state.list(campaign);
         if (epoch !== this.routeEpoch) return;
@@ -362,9 +371,13 @@ export class Workspace implements OnDestroy {
     });
   }
   changeMode(mode: WorkbenchMode) {
-    if(mode==='share'){this.pendingPlay=false;void this.router.navigate(['/share'],{queryParams:this.route.snapshot.queryParams});return;}
+    if (mode === 'share') {
+      this.pendingPlay = false;
+      void this.router.navigate(['/share'], { queryParams: this.route.snapshot.queryParams });
+      return;
+    }
     if (mode === 'prepare') {
-      this.planning.set(false);
+      this.prepareMode.set('document');
       this.inspectedScene.set(null);
     }
     if (mode === 'library') {
@@ -418,6 +431,7 @@ export class Workspace implements OnDestroy {
     if (readerIntent !== this.readerIntent) return;
   }
   private selectReader(id: string) {
+    this.prepareMode.set('document');
     this.readerIntent++;
     this.state.selectItem(id);
   }
@@ -433,7 +447,7 @@ export class Workspace implements OnDestroy {
     }
   }
   async openSession(id: string) {
-    await this.navigate(id, 'prepare', this.pendingPlay ? 'play' : 'prepare');
+    if (!(await this.navigate(id, 'prepare', this.pendingPlay ? 'play' : 'prepare'))) return;
     this.pendingPlay = false;
     this.sessionsOpen.set(false);
   }
@@ -445,9 +459,8 @@ export class Workspace implements OnDestroy {
   }
   selectPrepared(id: string) {
     if (this.busy()) return;
-    this.planning.set(false);
+    this.prepareMode.set('document');
     this.inspectedScene.set(null);
-    this.cardOpen.set(false);
     this.selectReader(id);
     if (this.reading()) {
       this.playPanel.set('document');
@@ -459,7 +472,9 @@ export class Workspace implements OnDestroy {
     const epoch = this.routeEpoch;
     setTimeout(() => {
       if (epoch !== this.routeEpoch || this.state.selectedItem() !== id || !this.reading()) return;
-      document.querySelector<HTMLElement>('.source-page')?.focus({ preventScroll: true });
+      const reader = document.querySelector<HTMLElement>('.source-page');
+      reader?.focus({ preventScroll: true });
+      reader?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
   }
   cancelSessionChooser() {
@@ -487,7 +502,6 @@ export class Workspace implements OnDestroy {
       this.playPanel.set('document');
       this.notesOpen.set(true);
     }
-    this.cardOpen.set(false);
     const epoch = this.routeEpoch;
     setTimeout(() => {
       if (epoch !== this.routeEpoch || this.state.selectedItem() !== id) return;

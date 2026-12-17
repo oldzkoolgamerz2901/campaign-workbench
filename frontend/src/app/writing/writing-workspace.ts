@@ -18,17 +18,12 @@ import { MaterialActionMenu } from '../shared/action-menu/action-menu';
 import { WorkbenchHeader, WorkbenchMode } from '../shared/workbench-header/workbench-header';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, firstValueFrom } from 'rxjs';
-import { SourceControllerService, CheckedLink, LibraryEntry, EnemySummary } from '../../api/generated';
+import { SourceControllerService, EnemySummary } from '../../api/generated';
 import { WritingExportPanel } from './writing-export-panel';
 import { LibraryState } from '../campaigns/library-state';
 import { CampaignControls } from '../campaigns/campaign-controls';
-import { CardFitPreview } from '../shared/card-layout/card-fit-preview';
 import { CardFitFeedback } from '../shared/card-layout/card-fit-feedback';
 import { PlayingCard } from '../shared/playing-card/playing-card';
-import { DraftReader } from './draft-reader';
-import { LibraryReferences } from '../campaigns/library-references';
-import { ResearchContext } from './research-context';
-import { REFERENCE_LIBRARY_STATE } from '../campaigns/library-references-state';
 import { EnemyPicker } from './enemy-picker';
 import { StatsEditor } from './stats-editor';
 import { WritingState } from './writing-state';
@@ -44,23 +39,16 @@ import { WritingState } from './writing-state';
     WorkbenchHeader,
     CampaignControls,
     PlayingCard,
-    CardFitPreview,
     CardFitFeedback,
-    DraftReader,
     WritingExportPanel,
     EnemyPicker,
     StatsEditor,
-    LibraryReferences,
   ],
   templateUrl: './writing-workspace.html',
   styleUrl: './writing-workspace.css',
 })
 export class WritingWorkspace implements OnDestroy {
-  readonly fitPreviewOpen = signal(false);
-  readonly research = inject(ResearchContext);
-  readonly references = inject(REFERENCE_LIBRARY_STATE);
-  readonly editorTab = this.research.editorTab;
-  readonly support = this.research.support;
+  readonly editorTab = signal<'document' | 'card'>('document');
   readonly artwork = inject(WritingArtwork);
   readonly state = inject(WritingState);
   readonly library = inject(LibraryState);
@@ -71,7 +59,6 @@ export class WritingWorkspace implements OnDestroy {
   readonly enemyAction = signal<'create' | 'load' | null>(null);
   readonly detailsOpen = signal(false);
   readonly exportOpen = signal(false);
-  readonly previewOpen = this.research.panelOpen;
   readonly exportPanel = viewChild('exportPanel', { read: ElementRef<HTMLElement> });
   readonly saveLabel = computed(() =>
     this.state.deleteFailed()
@@ -85,7 +72,6 @@ export class WritingWorkspace implements OnDestroy {
             : 'Unsaved changes',
   );
   readonly management = signal(false);
-  readonly full = this.research.fullPreview;
   readonly sourceNotice = signal('');
   private readonly sourcesApi = inject(SourceControllerService);
   readonly sourceTags = computed(
@@ -101,7 +87,6 @@ export class WritingWorkspace implements OnDestroy {
   private subscription?: Subscription;
   private active = true;
   private routeToken = 0;
-  private researchRequest = 0;
   private readonly selectGuard = async (_id: string) => {
     if (!(await this.state.allowLeave())) return false;
     return true;
@@ -130,102 +115,9 @@ export class WritingWorkspace implements OnDestroy {
       return false;
     }
   }
-  async followTarget(link: CheckedLink) {
-    const draft = this.state.current(),
-      campaign = this.state.campaign(),
-      token = this.routeToken,
-      request = ++this.researchRequest;
-    const current = () =>
-      this.active &&
-      request === this.researchRequest &&
-      token === this.routeToken &&
-      this.state.current()?.id === draft?.id &&
-      this.state.campaign() === campaign;
-    if (!draft || !campaign || this.state.deleting() || !(await this.state.flush()) || !current())
-      return;
-    await this.references.bind(campaign, '');
-    if (!current()) return;
-    if (this.state.preview()?.capture !== this.references.capture()) {
-      this.sourceNotice.set(
-        'Source capture changed. Reload captured index and check the updated preview before opening this link.',
-      );
-      return;
-    }
-    const followed = await this.references.follow(link);
-    if (!current()) return;
-    const entry = this.references.document()?.entry;
-    if (
-      followed &&
-      entry &&
-      !this.references.error() &&
-      (link.kind === 'draft'
-        ? entry.draft === link.draft && entry.revision === link.revision
-        : entry.sources?.some((source) => source.path === link.path))
-    )
-      await this.openReference(entry, link);
-    else this.sourceNotice.set(this.references.error() || 'The reference is unavailable.');
-  }
   selectEditor(tab: 'document' | 'card') {
     this.editorTab.set(tab);
     if (tab === 'card') this.detailsOpen.set(true);
-  }
-  async openReference(entry: LibraryEntry, target?: CheckedLink) {
-    const request = ++this.researchRequest;
-    const draft = this.state.current(),
-      campaign = this.state.campaign(),
-      token = this.routeToken;
-    if (!draft || !campaign) return;
-    if (!(await this.state.flush())) {
-      this.sourceNotice.set(
-        'Save failed. Your edits remain in Write. Retry save before opening the full reference.',
-      );
-      return;
-    }
-    if (
-      !this.active ||
-      request !== this.researchRequest ||
-      this.references.selectedEntry()?.key !== entry.key ||
-      token !== this.routeToken ||
-      this.state.current()?.id !== draft.id
-    )
-      return;
-    const editor = document.querySelector<HTMLTextAreaElement>('.body-editor');
-    this.research.returnTo.set({
-      campaign,
-      draft: draft.id,
-      session: this.route.snapshot.queryParamMap.get('session'),
-      cursor: editor?.selectionStart ?? 0,
-      editorScroll: editor?.scrollTop ?? 0,
-      pageScroll: document.querySelector('.draft-editor')?.scrollTop ?? 0,
-    });
-    this.research.away.set(true);
-    const opened = await this.router.navigate(['/library'], {
-      queryParams: {
-        campaign,
-        session: this.route.snapshot.queryParamMap.get('session'),
-        reference: entry.key,
-        referenceCapture: this.references.documentCapture() ?? this.references.capture() ?? '',
-        referenceDraft: entry.draft ?? '',
-        referenceRevision: entry.revision ?? null,
-        referenceSection: target?.section,
-        referenceAnchor: target?.anchor,
-      },
-    });
-    if (!opened) this.research.away.set(false);
-  }
-  private restoreResearch(draft: string) {
-    const saved = this.research.returnTo();
-    if (!saved || saved.draft !== draft || saved.campaign !== this.state.campaign()) return;
-    this.detailsOpen.set(this.editorTab() === 'card');
-    requestAnimationFrame(() => {
-      const editor = document.querySelector<HTMLTextAreaElement>('.body-editor');
-      if (editor && this.state.current()?.id === draft && this.active) {
-        editor.setSelectionRange(saved.cursor, saved.cursor);
-        editor.scrollTop = saved.editorScroll;
-        const panel = document.querySelector('.draft-editor');
-        if (panel) panel.scrollTop = saved.pageScroll;
-      }
-    });
   }
   private async initialize() {
     await this.library.initialize(false);
@@ -238,25 +130,8 @@ export class WritingWorkspace implements OnDestroy {
       const campaign = params.get('campaign') ?? this.library.selected()?.id;
       void this.loadCampaign(campaign, token).then(async () => {
         if (!this.active || token !== this.routeToken) return;
-        const saved = this.research.returnTo();
-        const returning =
-          params.get('research') === 'return' ||
-          (this.research.away() &&
-            !!saved &&
-            saved?.campaign === campaign &&
-            (!params.get('draft') || params.get('draft') === saved.draft));
-        const draft = params.get('draft') ?? (returning ? saved?.draft : null);
+        const draft = params.get('draft');
         if (draft && this.state.current()?.id !== draft) await this.state.open(draft);
-        if (
-          this.active &&
-          token === this.routeToken &&
-          returning &&
-          draft &&
-          this.state.current()?.id === draft
-        ) {
-          this.restoreResearch(draft);
-          this.research.away.set(false);
-        }
       });
     });
   }
@@ -270,7 +145,6 @@ export class WritingWorkspace implements OnDestroy {
     if (this.active && token === this.routeToken) this.ready.set(true);
   }
   async selectCampaign(id: string) {
-    this.researchRequest++;
     if (!(await this.state.allowLeave())) return;
     await this.router.navigate(['/writing'], { queryParams: { campaign: id, view: 'library' } });
   }
@@ -285,10 +159,10 @@ export class WritingWorkspace implements OnDestroy {
     });
   }
   changeMode(mode: WorkbenchMode) {
-    this.researchRequest++;
     if (mode === 'library') {
       void this.router.navigate(['/library'], { queryParams: this.route.snapshot.queryParams });
-    } else if(mode==='share') void this.router.navigate(['/share'],{queryParams:this.route.snapshot.queryParams});
+    } else if (mode === 'share')
+      void this.router.navigate(['/share'], { queryParams: this.route.snapshot.queryParams });
     else if (mode !== 'write') void this.prepare(mode);
   }
   reviewExport() {
@@ -308,7 +182,6 @@ export class WritingWorkspace implements OnDestroy {
     input.value = '';
   }
   async openDraft(id: string) {
-    this.researchRequest++;
     await this.state.open(id);
   }
   async chooseEnemy(enemy: EnemySummary) {
@@ -318,13 +191,11 @@ export class WritingWorkspace implements OnDestroy {
     if (action === 'create') await this.create(enemy.id);
   }
   async create(enemyId?: string) {
-    this.researchRequest++;
     const created = enemyId
       ? await this.state.create('npc', false, enemyId)
       : await this.state.create(this.newType, this.template);
     if (!created) return;
     this.editorTab.set(enemyId ? 'card' : 'document');
-    this.full.set(false);
     this.newOpen.set(false);
   }
   count(type: string) {
@@ -341,7 +212,6 @@ export class WritingWorkspace implements OnDestroy {
   }
   ngOnDestroy() {
     this.active = false;
-    this.researchRequest++;
     this.subscription?.unsubscribe();
     if (this.library.beforeSelect === this.selectGuard)
       this.library.beforeSelect = async () => true;

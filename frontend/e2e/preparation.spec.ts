@@ -42,15 +42,20 @@ test('prepares frozen material, autosaves both note levels, reads and imports po
     await expect(page.getByRole('combobox', { name: 'Campaign', exact: true })).toHaveValue(
       first.id,
     );
-    await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     await page.getByLabel('New session title', { exact: true }).fill('Night at the observatory');
     await page
       .getByLabel('New session objective', { exact: true })
       .fill('Discover the hidden chamber');
     await page.getByRole('button', { name: 'Create session', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Campaign sessions' })).toBeHidden();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     await expect(page.getByLabel('Session title', { exact: true })).toHaveValue(
       'Night at the observatory',
     );
+    await page.getByRole('button', { name: 'Close session chooser' }).click();
     await page.getByLabel('Session Markdown notes').fill('Opening **reminder** for the table.');
     await expect(page.getByLabel('Session save status')).toHaveText('Saved');
     let session = new URL(page.url()).searchParams.get('session')!;
@@ -198,7 +203,8 @@ test('prepares frozen material, autosaves both note levels, reads and imports po
     finishRefresh();
     await expect(importInput).toBeEnabled();
     await page.unroute(refreshUrl);
-    await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     await importInput.setInputFiles(downloaded!);
     await expect(
       page.getByText('Imported 1 new session(s). Existing sessions are preserved.'),
@@ -217,7 +223,8 @@ test('prepares frozen material, autosaves both note levels, reads and imports po
     ).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('preparation-1440.png') });
     // A malformed upload never creates a partial session.
-    await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     await page.getByLabel('Import sessions into Import destination').setInputFiles({
       name: 'bad.json',
       mimeType: 'application/json',
@@ -265,18 +272,22 @@ test('failed saves retain edits across modes and guard session navigation', asyn
     await expect(page.getByLabel('Session save status')).toHaveText('Save failed');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(page.locator('.session-notes')).toContainText('Keep these local notes');
-    await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     page.once('dialog', (dialog) => dialog.dismiss());
     await page.getByRole('button', { name: 'Session B', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Session A', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Prepare', exact: true }).click();
     await expect(page.getByLabel('Session Markdown notes')).toHaveValue('Keep these local notes');
+    if (await page.getByRole('region', { name: 'Campaign sessions' }).isVisible())
+      await page.getByRole('button', { name: 'Close session chooser' }).click();
     await page.unroute(`**/api/campaigns/${campaign.id}/sessions/${a.id}`);
     await page.getByRole('button', { name: 'Retry save', exact: true }).click();
     await expect(page.getByLabel('Session save status')).toHaveText('Saved');
-    await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+    if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+      await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
     await page.getByRole('button', { name: 'Session B', exact: true }).click();
-    await expect(page.getByLabel('Session title', { exact: true })).toHaveValue(b.title);
+    await expect(page.getByRole('heading', { name: b.title, exact: true })).toBeVisible();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

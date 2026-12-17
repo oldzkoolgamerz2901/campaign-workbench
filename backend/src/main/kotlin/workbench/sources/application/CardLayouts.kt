@@ -7,7 +7,7 @@ import java.util.regex.Pattern
 /** Pure card composition policy. No capture, database, HTTP or approval side effects. */
 class CardLayouts(private val fonts: FontMeasurements) : CardLayoutCalculator {
     companion object {
-        const val PROFILE = "physical-card-4"
+        const val PROFILE = "physical-card-5"
         const val WIDTH = 243.0
         const val HEIGHT = 420.0
         const val TEXT_LIMIT = 16_384
@@ -176,12 +176,33 @@ class CardLayouts(private val fonts: FontMeasurements) : CardLayoutCalculator {
                     boxes += CardLayoutBox("context-actions", 8.0, 8.0, 36.0, 26.0)
                     boxes += CardLayoutBox("front-panel", 6.0, 246.0, 231.0, 168.0)
                     boxes += CardLayoutBox("document-control", 14.0, 388.0, 215.0, 18.0)
-                    val y = block("title", input.title.ifEmpty { "Untitled card" }, CardFont.TITLE, 16.0, 14.0, 254.0, 215.0, 382.0) + 6.0
+                    var y = block("title", input.title.ifEmpty { "Untitled card" }, CardFont.TITLE, 16.0, 14.0, 254.0, 215.0, 382.0) + 6.0
                     if (input.quote.isNotEmpty()) {
                         val top = y
                         val bottom = block("quote", input.quote, CardFont.TITLE, 10.0, 18.0, y + 3.0, 207.0, 382.0) + 3.0
                         if (bottom > 382.0) throw NonFit("quote", "overflow")
                         boxes += CardLayoutBox("quote-area", 14.0, top, 215.0, bottom - top)
+                        y = bottom + 6.0
+                    }
+                    // Summary uses only the space remaining after strict title/quote composition.
+                    // Its omitted tail is not a fit failure and never changes admission eligibility.
+                    if (input.summary.isNotEmpty() && y + 14.0 <= 382.0) {
+                        val before = lines.size
+                        try {
+                            block("summary", input.summary, CardFont.BODY, 10.0, 14.0, y, 215.0, 382.0, truncate = true)
+                        } catch (_: BackOverflow) {
+                            if (lines.size > before) {
+                                val last = lines.removeAt(lines.lastIndex)
+                                var text = last.text.trimEnd()
+                                while (text.isNotEmpty() && extent("$text…", CardFont.BODY, 10.0, "summary").width > 215.0) {
+                                    val matcher = graphemes.matcher(text)
+                                    var end = 0
+                                    while (matcher.find()) { if (matcher.end() < text.length) end = matcher.end() }
+                                    text = text.substring(0, end).trimEnd()
+                                }
+                                block("summary", "$text…", CardFont.BODY, 10.0, 14.0, last.baseline - last.ascent, 215.0, 382.0)
+                            }
+                        }
                     }
                 }
                 CardSideLayout(true, lines, boxes, emptyList(), overflow)

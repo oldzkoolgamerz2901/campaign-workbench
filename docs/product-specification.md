@@ -12,6 +12,37 @@ Start with the applicable section. Later explicitly accepted requirements supers
 | Play placement, Scene and notes | [Tabletop requirements](#play-tabletop--accepted-requirements-reconciliation--2026-10-24) and [interaction refinements](#play-tabletop--approved-ux-refinement--2026-10-25) |
 | Future authoring assistance | [Creative co-author](#creative-co-author--accepted-requirements--2026-10-19) and [AI access and spending](#ai-access-and-spending) |
 
+## Write page simplification — approved requirements — 2026-12-17
+
+Status: approved by the owner on 2026-12-17, including the recovery rename and export-menu consolidation below. These requirements supersede conflicting earlier presentation requirements, including the exclusion of summary from the front. Delivery status and architecture are recorded in the implementation plan.
+
+### Requested behavior
+
+- **WRITE-01** Remove the Show/Hide supporting panel control and its optional-panel interaction. Show the card preview by default whenever a card is selected, using less surrounding space and no preview-mode toolbar. Changing editing tabs must not unexpectedly move the preview below the editor on desktop/tablet; narrow screens may stack content deliberately.
+- **WRITE-02** Move Export to campaign into the existing top-right actions menu. Preserve reviewed Markdown download and manual placement in the campaign folder; this action must not write campaign files directly.
+- **WRITE-03** Remove Check physical card fit from Write. This removes the obsolete inspection UI, not the shared card geometry, automatic layout feedback or existing front-fit eligibility rules.
+- **WRITE-04** Remove the rendered Document preview and its Card/Document selector from Write. Keep the Document authoring tab and Markdown body editing. Retained document-reading access elsewhere is outside this removal.
+- **WRITE-05** Remove only the reference Library access from the right-hand preview area. Keep the left-hand card chooser, global Library navigation and enemy-library actions.
+- **WRITE-06** Put quote, card back text and optional structured stats in the Card authoring tab only. Each has one editing surface; Document authoring must not repeat these controls. Preserve independent fields, autosave, conflict handling, media and portability guarantees.
+- **WRITE-07** Across all card readers, including DM and player views, Details omits type, quote, summary and tags. Reading order: card title for identification, complete permitted back text, permitted structured stats, then the optional Details image at the bottom.
+- **WRITE-08** Dismiss Details when clicking/tapping outside its panel; interactions inside keep it open. Remove the Close details button. Preserve Escape dismissal and return focus to the opener. Keep hidden back text/stats protected and the additional image independently accessible.
+- **WRITE-09** Display the existing optional summary in the card front's text panel alongside title and optional quote, consistently across full-card representations. Omit an empty summary. Cut off summary text that exceeds the available area without scrolling, shrinking fonts or increasing card dimensions. Retain the full authored value when saving and exporting. The preview itself provides feedback: do not show summary-fit warnings or block saving, session use or sharing because the summary is too long. Existing unrelated title/quote eligibility rules remain. Summary is front content and therefore available to players independently of back/stats reveal. Preserve independent summary editing under Card and do not merge it with quote or back text.
+- **WRITE-10** In the DM Play and player card zoom panels, omit any separate visible card-title heading outside the rendered card. Keep the title rendered on the card and preserve accessible dialog naming, zoom controls and dismissal. This does not remove the identification title in Details or pile/move-dialog headings.
+- **WRITE-11** Remove code made unused by these refactors, including obsolete controls, state, handlers, imports, styles and components without remaining consumers. Preserve shared readers, navigation and save protections that still serve supported flows. Summary must have no back/stats disclosure guard after the refactor; the viewer-local Hide/Show text control continues to govern the front text panel as a whole.
+- **WRITE-12** Keep the current card’s last validated preview visible while checking edits. Display the replacement after validation and show feedback for a genuine fit or rendering failure. Omit transient checking messages. Autosave-only revisions must leave the preview steady. Switching cards must never display the previous card’s layout.
+
+### Recovery and export decisions
+
+- **Writing recovery** currently downloads a portable backup of saved cards, retained approved revisions, exports and source evidence. Restore creates a separate recovered workspace; a recovered current card can subsequently be copied into an explicitly chosen campaign. Sessions and unsaved edits are excluded. Retain the feature and rename its entry to **Writing backup and restore**.
+- **Export history** retains original Markdown exports, including their bytes, path, checks and saved revision, and supports downloading them again. Both existing export entry points currently open the same combined export/history panel. Use one **Export to campaign** menu entry, with history inside that flow, removing the duplicate menu entry while retaining historical downloads.
+- **Card summary** edits existing summary metadata separately from quote and back text. The owner selected front-panel display with truncation (WRITE-09), replacing its previous omission from the physical front. Preserve stored/searchable summaries and Markdown compatibility.
+
+### Acceptance
+
+Acceptance should demonstrate that selecting a card immediately shows its preview; the removed controls are absent; export is reachable from the actions menu; quote/back text/stats are editable only under Card and survive save/reload; Document body editing still works; Details uses the agreed content/order and dismisses by outside pointer interaction or Escape with focus restoration. Check desktop, tablet and narrow layouts, including long back text, dense stats, image-only Details and unrevealed player content. Check empty, short and long front summaries: long summaries truncate without fit warnings or admission failures and retain the complete saved/exported value; players can see front summaries before back reveal. DM Play and player zoom panels show no duplicate title outside the card, while accessible names remain available.
+
+Current code inspection found a separate title in the shared player zoom panel; the DM Play expanded-card template already omits a separate heading. WRITE-10 applies consistently to both. No new tests or formal verification are claimed by this requirements record.
+
 ## Workspace baseline
 
 - Library combines campaign captures and saved cards. Search and read complete Markdown even when content cannot be added. Opening compatible linked Markdown should resolve the associated card and heading, with explicit recovery for unsafe or ambiguous targets. Inspection changes no membership or arrangement.
@@ -88,6 +119,25 @@ The owner approved the interaction and presentation refinements detailed in [Pla
 - **Acceptance:** Existing behavior and save/conflict protections must be regressed alongside browser-verified card gestures, wrapped-grid ordering, overlay drop targets, responsive layout, keyboard access, and draft retention. UI approval is still pending.
 
 No new pile types, card copies, changes to Scene activation, or note schema are authorized by this refinement.
+
+## Hybrid card movement — approved 2026-12-17
+
+These requirements supersede cross-location drag, drag-only Sharing commands and the earlier Play card-menu Read entry.
+
+- In Play, DM Share and player collections, dragging reorders cards within the same visible list or open pile. Show the insertion position and keep the viewport still during the gesture. Releasing outside the list or cancelling leaves the order intact. Explicit placement supports longer moves and keyboard and touch access. Filtered placement preserves authoritative order and hidden neighbors.
+- Play uses its existing card menu to move a card, change its position, mark it Used or return it to Session Cards as applicable. Preserve default placement, covers, Scene rules and notes. Activating a card, including from Show all, reveals its Markdown in the existing Document panel. The separate Read menu entry is removed; card activation and Open full document remain available.
+- DM Share uses the existing prepared-card Share review. The expanded shared-card viewer offers applicable move, transfer, remove and withdraw actions in one menu. Preserve reveal and copy review, recipient and pile eligibility, confirmations and copy identity.
+- The player viewer offers move and remove actions where permitted. Eligible Group Inventory exposes Claim to My Cards in the expanded viewer. Claim lands in My Cards Unsorted while the player stays in Group. Moving within Group preserves Group ownership. Keep browsing and reading available according to connection and access state. Menu dismissal and keyboard focus follow the existing action-menu rules.
+
+### Card movement and expansion follow-up — approved 2026-12-17
+
+These requirements supersede the hybrid movement rules for action placement, position selection and Play card activation from Show all.
+
+- In DM Share and player collections, show applicable card actions on standalone cards, on individual cards in Show all and in the expanded viewer. Put the overflow trigger in the same card-control position as Play. Show Claim to My Cards directly wherever the player can claim that card. Remove the expanded viewer's Close card button. Tapping the card face or outside the viewer, or pressing Escape, closes it and returns focus to the originating card. Card controls leave the viewer open unless the action moves the card away.
+- In Play, selecting a card in Show all opens the expanded card over the tray. Dismissing it restores the tray at the same scroll position. Flip, Details and card actions work in the expanded view. Open full document reveals the Document panel.
+- Move to offers eligible destinations across Play, DM Share and player collections. A move uses the destination's existing default placement. Remove the position field and Play's separate Change position command. Use the existing drag gestures to reorder within a list or open pile.
+- Players can return any active Inventory card they currently own, whether personally claimed, given directly by the DM, or transferred. Return to Group moves the same instance into Group Unsorted, preserving its content and reveal state, where it can be claimed again. The player stays in My Cards and sees confirmation. Handouts, removed cards and cards owned by someone else are ineligible. Existing authentication, campaign isolation and concurrent ownership protections remain enforced. This supersedes the earlier restriction to personally claimed Inventory.
+- The player move panel shows the card title, a clearly selected destination, and Move and Cancel controls. It fits narrow screens, handles long pile names and supports touch and keyboard use.
 
 ## Card front visibility, quote and summary — accepted requirements — 2026-11-15
 
@@ -277,6 +327,35 @@ Read together with Share and card usability above. These requirements supersede 
 - **REC-01–03** Preserve historical notes, exports, backups and existing recovery archives. Export self-contained session content independent of live files. Link unambiguous existing whole-card associations to live cards. Preserve unmatched or ambiguous content and flag it for resolution. Imported archives retain their content until safe association. Never silently match by name or lose existing content in transition. Older same-campaign copies without reliable import evidence remain independent even when identities match. Offer explicit linking after review.
 
 Acceptance journeys include reviewing and importing multiple files once across all sessions, editing during Play without changing placement, explicitly correcting selected player copies under existing permissions, and using a separate card for a narrative variant. Automatic file watching, external writes, automatic overwrites, automatic conflict merging and automatic shared updates are excluded.
+
+## Library UI clarity — approved 2026-12-17
+
+These requirements supersede the Library reader's inline destination caption, separate session-switch action and generic Details disclosure. Existing campaign isolation, preparation eligibility and explicit Markdown synchronization rules still apply.
+
+- **LIB-UI-01** Use a compact search field grouped with the type filter. Visually distinguish the search controls from Refresh Markdown and Review changes. Keep both groups usable on narrow screens.
+- **LIB-UI-02** After a successful refresh, highlight Review changes with a visible cue that does not rely on color when the selected campaign has entries in either Markdown changes or Issues. Evaluate the campaign independently of the current search and filters. Opening the review alone does not clear the cue. Clear it when a later successful check finds neither changes nor issues, or when switching campaigns.
+- **LIB-UI-03** Remove the Destination caption and Choose another session action. Switch sessions through Current session in the header without losing the open document or search. With no session selected, keep Add to session… as the entry point to select or create a session, then add explicitly.
+- **LIB-UI-04** Show a distinct Preparation blocked warning alongside the disabled Add action, explaining the reason and exposing the relevant action. Remove the generic Details disclosure. Keep actionable validation messages and inspection of conflicting source files available from the warning.
+- **LIB-UI-05** Put Document outline and Expand all in a top-right overflow menu in Library Document mode for captured Markdown and saved documents. Preserve outline navigation, section focus and keyboard access. Write and Prepare keep their existing document controls.
+- **LIB-UI-06** Open Manage campaign as one dialog in Library, Write and Prepare. Show Source rules and Register a campaign within that dialog. Stack display name and folder path fields, provide Cancel and Register actions, and show failures inline while retaining field values. Return to campaign management after successful registration and show the selected campaign.
+
+This increment includes cleanup of code made unused by these changes. External file watching, changes to preparation eligibility, and changes to registration or synchronization semantics are outside scope.
+
+## Prepare UI clarity — approved requirements — 2026-12-17
+
+The owner approved these requirements and authorized architecture design. They supersede conflicting Prepare presentation requirements, including LIB-UI-05's preservation of Prepare's inline document controls. Existing session persistence, live Library content, recovery, Scene associations and Play behavior remain authoritative.
+
+- **PREP-UI-01** Move editing of the current session title and objective from the notes panel into the session chooser alongside session creation. Preserve saved values, autosave, failure recovery and guarded session switching. Notes contains session and selected-item notes only.
+- **PREP-UI-02** Use one Document / Card / Scene planning presentation selector in Prepare. Offer Scene planning only for eligible Scenes and Card only when card content is available. Replace the overlapping Read and Card/Document controls. Preserve related-card inspection and return to Scene planning.
+- **PREP-UI-03** In Prepare Document mode, put Document outline and Expand all in the reader's top-right overflow menu, matching Library. Preserve section controls, outline navigation, focus and keyboard access.
+- **PREP-UI-04** Remove Prepare's expandable provenance/metadata block and separate Card back text disclosure above the reader. Preserve underlying provenance, stored content, actionable incomplete/missing-card warnings, and complete back text on the card and in Details.
+- **PREP-UI-05** Explain independent retained content as a saved session copy that does not receive Library edits. When a possible match exists, offer Review Library link with the candidate and consequences before explicit confirmation. Explain that linking follows saved Library edits and that deleting the linked Library card removes the session item and its notes. Keep missing-card and incomplete-content warnings distinct; never silently associate content.
+- **PREP-UI-06** Remove the Prepare toolbar Notes button, the left-column Library and Session notes shortcuts, and any remaining right-hand contextual Library shortcut. Retain the top-level Add material entry, global Library navigation, View access to session notes and Session/Selected item note tabs.
+- **PREP-UI-07** Remove the main overflow menu's Sessions / New session and Session details entries and the redundant details display. Keep the session-title chooser as the session-management entry point, plus campaign management and session export.
+- **PREP-UI-08** Carry Library's compact search/type grouping and independently usable scrolling into Prepare, including narrow layouts. Preserve current Prepare filtering, preparation order and selection semantics. Markdown refresh/review remains a Library responsibility.
+- **PREP-UI-09** Remove code made unused by these changes after tracing shared consumers. Preserve reachable Play controls, shared readers, save/navigation guards, recovery, import/export and session admission safeguards. No backend/schema change, new dependency or campaign-content edit is required by these requirements.
+
+Acceptance must demonstrate session editing from the chooser and persistence after reload; the conditional single presentation selector; related-card inspection and return; reader-menu navigation, expansion and keyboard dismissal; absence of removed controls; retained note access; explicit independent-copy linking and distinct failure warnings; usable desktop/tablet/narrow scrolling and filters; and preservation of Play, recovery and guarded navigation. Implementation and formal verification require the workflow's subsequent phase approvals.
 
 ## AI access and spending
 

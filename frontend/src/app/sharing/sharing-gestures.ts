@@ -11,37 +11,30 @@ import {
   OnDestroy,
 } from '@angular/core';
 import { CdkDrag, CDK_DRAG_CONFIG } from '@angular/cdk/drag-drop';
-import type { SharedCardData } from '../../api/generated';
 
-export type SharingDrag =
-  | { kind: 'source'; id: string }
-  | {
-      kind: 'card';
-      id: string;
-      collection: string;
-      pile: string | null;
-      mode: SharedCardData['mode'];
-    };
-export interface SharingTarget {
-  kind: 'collection' | 'location' | 'claim' | 'remove';
-  collection?: string;
-  pile?: string | null;
-  before?: string;
-}
-export interface SharingDestination {
+export interface SharingDrag {
   id: string;
-  name: string;
-  pile?: string;
+  collection: string;
+  pile: string | null;
 }
+
+export interface SharingTarget {
+  collection: string;
+  pile: string | null;
+  before: string;
+}
+
 export interface SharingDrop {
   source: SharingDrag;
   target: SharingTarget;
+  after: boolean;
 }
 
 @Injectable()
 export class SharingGestures {
-  readonly active = signal<SharingDrag | null>(null);
+  readonly active = signal<{ source: SharingDrag; element: HTMLElement } | null>(null);
   readonly hovered = signal<SharingDropTarget | null>(null);
+  readonly after = signal(false);
   readonly targets = new Set<SharingDropTarget>();
   readonly generation = signal(0);
   private suppressedUntil = 0;
@@ -64,30 +57,30 @@ export class SharingGestures {
     }
   }
   point(point: { x: number; y: number }) {
-    const source = this.active();
-    const candidates = source
-      ? [...this.targets].filter((t) => t.accepts()(source) && t.contains(point))
-      : [];
-    // A card insertion target is more specific than its containing tray/pile.
-    candidates.sort((a, b) => a.area() - b.area());
-    this.hovered.set(candidates[0] || null);
+    const source = this.active()?.source;
+    const target = source
+      ? [...this.targets].find((candidate) => candidate.accepts()(source) && candidate.contains(point))
+      : undefined;
+    this.hovered.set(target ?? null);
+    this.after.set(target?.isAfter(point.x) ?? false);
   }
   finish(point: { x: number; y: number }, event: MouseEvent | TouchEvent) {
     this.suppressedUntil = Date.now() + 350;
     this.point(point);
-    const source = this.active(),
+    const source = this.active()?.source,
       target = this.hovered();
+    const after = this.after();
     this.cancel();
     if (source && target && event.type !== 'touchcancel')
-      target.dropped.emit({ source, target: target.sharingTarget() });
+      target.dropped.emit({ source, target: target.sharingTarget(), after });
   }
 }
 
 @Directive({
   selector: '[sharingTarget]',
   host: {
-    '[class.sharing-drop-eligible]': 'gestures.active() && accepts()(gestures.active()!)',
-    '[class.sharing-drop-hover]': 'gestures.hovered() === this',
+    '[class.sharing-insert-before]': 'gestures.hovered() === this && !gestures.after()',
+    '[class.sharing-insert-after]': 'gestures.hovered() === this && gestures.after()',
   },
 })
 export class SharingDropTarget implements OnDestroy {
@@ -107,8 +100,8 @@ export class SharingDropTarget implements OnDestroy {
       r = this.rect();
     if (!el.checkVisibility() || !r.width || !r.height) return false;
     // Ignore targets behind the currently active native modal or clipped by scrolling.
-    const hit = document.elementFromPoint(p.x, p.y);
-    const source = this.gestures.active();
+    const hit = document.elementsFromPoint(p.x, p.y).find((element) => !element.closest('.cdk-drag-preview'));
+    const source = this.gestures.active()?.source;
     if (
       source &&
       hit?.closest('[data-shared-card]')?.getAttribute('data-shared-card') === source.id
@@ -123,9 +116,9 @@ export class SharingDropTarget implements OnDestroy {
       p.y <= r.bottom
     );
   }
-  area() {
-    const r = this.rect();
-    return r.width * r.height;
+  isAfter(x: number) {
+    const rect = this.rect();
+    return x >= rect.left + rect.width / 2;
   }
   ngOnDestroy() {
     this.gestures.targets.delete(this);
@@ -154,7 +147,7 @@ export class SharingDragSource implements OnDestroy {
   private dragging = false;
   private holding = false;
   get grabbed() {
-    return this.gestures.active()?.id === this.sharingDrag().id;
+    return this.gestures.active()?.element === this.element.nativeElement;
   }
   private clearHold() {
     clearTimeout(this.holdTimer);
@@ -182,7 +175,7 @@ export class SharingDragSource implements OnDestroy {
         JSON.stringify(source) === JSON.stringify(this.sharingDrag())
       ) {
         this.holding = true;
-        this.gestures.active.set(source);
+        this.gestures.active.set({ source, element: this.element.nativeElement });
       }
     }, 180);
   }
@@ -214,7 +207,7 @@ export class SharingDragSource implements OnDestroy {
       this.element.nativeElement
         .querySelector<HTMLElement>('article[tabindex]')
         ?.focus({ preventScroll: true });
-      this.gestures.active.set({ ...this.sharingDrag() });
+      this.gestures.active.set({ source: { ...this.sharingDrag() }, element: this.element.nativeElement });
     }),
     this.drag.moved.subscribe((e) => this.gestures.point(e.pointerPosition)),
     this.drag.ended.subscribe((e) => {
@@ -230,18 +223,20 @@ export class SharingDragSource implements OnDestroy {
     )
       event.preventDefault();
   }
-  private readonly freshPointer = () => this.gestures.newPointer();
+  private readonly freshPointer = () => {
+    this.drag.previewContainer = this.element.nativeElement.closest('dialog') || 'global';
+    this.gestures.newPointer();
+  };
   private readonly capture = (e: Event) => this.gestures.suppressClick(e);
   constructor() {
-    this.drag.previewContainer = this.element.nativeElement.closest('dialog') || 'global';
     effect(() => {
       this.drag.disabled = this.dragDisabled();
       if (this.dragDisabled()) this.clearHold();
       const source = this.sharingDrag(),
         active = this.gestures.active();
       if (
-        active?.id === source.id &&
-        (this.dragDisabled() || JSON.stringify(active) !== JSON.stringify(source))
+        active?.element === this.element.nativeElement &&
+        (this.dragDisabled() || JSON.stringify(active.source) !== JSON.stringify(source))
       )
         this.gestures.cancel();
     });
@@ -259,7 +254,7 @@ export class SharingDragSource implements OnDestroy {
   }
   ngOnDestroy() {
     this.clearHold();
-    if (this.gestures.active()?.id === this.sharingDrag().id) this.gestures.cancel();
+    if (this.grabbed) this.gestures.cancel();
     this.subscriptions.forEach((s) => s.unsubscribe());
     this.element.nativeElement.removeEventListener('click', this.capture, true);
     this.element.nativeElement.removeEventListener('pointerdown', this.freshPointer, true);

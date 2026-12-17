@@ -1,3 +1,4 @@
+import { cardAction, claimCard, drag, expandedCard, moveSharedCard } from './sharing-drag';
 import { test, expect, APIRequestContext, Page, Locator } from '@playwright/test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -76,19 +77,7 @@ async function seed(request: APIRequestContext, root: string, illustrated = fals
   return { campaign: campaign.id, session: session.id, item: session.items[0].id };
 }
 
-async function drag(page: Page, source: Locator, target: Locator) {
-  await source.scrollIntoViewIfNeeded();
-  const from = (await source.boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + 80);
-  await page.mouse.down();
-  await page.mouse.move(from.x + from.width / 2 + 15, from.y + 85, { steps: 4 });
-  await target.scrollIntoViewIfNeeded();
-  const to = (await target.boundingBox())!;
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
-  await page.mouse.up();
-}
-
-test('G3.5 direct distribution, organization, modal claim, transfer and confirmed removal preserve identity', async ({
+test('G3.5 hybrid distribution, organization, modal claim, transfer and confirmed removal preserve identity', async ({
   page,
   request,
   browser,
@@ -122,15 +111,11 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await page.mouse.move(buttonBox.x + 20, buttonBox.y + 15);
     await page.mouse.down();
     await page.mouse.move(buttonBox.x + 45, buttonBox.y + 15);
-    await expect(page.locator('.sharing-drop-eligible')).toHaveCount(0);
+    await expect(page.locator('.sharing-grabbed')).toHaveCount(0);
     await page.mouse.move(2, 2);
     await page.mouse.up();
 
-    await drag(
-      page,
-      page.locator('.source-entry'),
-      destinations.getByRole('button', { name: 'Group', exact: true }),
-    );
+    await shareButton.click();
     const review = page.getByRole('dialog', { name: 'Share card', exact: true });
     await expect(review).toBeVisible();
     expect((await collection()).cards).toHaveLength(0);
@@ -148,35 +133,28 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await expect(pile).toBeVisible();
     await pile.getByLabel('Actions for pile Found').click();
     await expect(pile.getByRole('button', { name: 'Delete pile' })).toBeVisible();
-    await drag(page, page.locator(`[data-shared-card="${first.id}"]`), pile);
+    await moveSharedCard(page, page.locator(`[data-shared-card="${first.id}"]`), 'Found');
     await expect(pile.getByRole('button', { name: 'Delete pile' })).toBeHidden();
     await expect.poll(async () => (await collection()).cards[0].pile).not.toBeNull();
     await pile.getByRole('button', { name: 'Show all', exact: true }).click();
     const all = page.getByRole('dialog', { name: 'Show all cards', exact: true });
-    await drag(
-      page,
-      all.locator(`[data-shared-card="${first.id}"]`),
-      all.getByText('Move to Unsorted', { exact: true }),
-    );
+    await moveSharedCard(page, all.locator(`[data-shared-card="${first.id}"]`), 'Unsorted');
     await expect.poll(async () => (await collection()).cards[0].pile).toBeNull();
     await all.getByRole('button', { name: 'Close pile' }).click();
-    await drag(
-      page,
-      page.locator(`[data-shared-card="${first.id}"]`),
-      destinations.getByRole('button', { name: 'Mira', exact: true }),
-    );
+    const card = page.locator(`[data-shared-card="${first.id}"]`);
+    await cardAction(page, card, 'Transfer');
+    const transfer = page.getByRole('dialog', { name: 'Transfer card' });
+    await transfer.getByLabel('Transfer destination').selectOption(player.id);
+    await transfer.getByRole('button', { name: 'Transfer now' }).click();
     await expect
       .poll(async () => (await collection(player.id)).cards.map((c: any) => c.id))
       .toEqual([first.id]);
     await destinations.getByRole('button', { name: /Mira/ }).click();
     await expect(page.locator(`[data-shared-card="${first.id}"]`)).toBeVisible();
-    await drag(
-      page,
-      page.locator(`[data-shared-card="${first.id}"]`),
-      page
-        .locator('.cards-workspace > .panel .drop-destinations')
-        .getByText('Group · Found', { exact: true }),
-    );
+    await cardAction(page, card, 'Transfer');
+    await transfer.getByLabel('Transfer destination').selectOption('group');
+    await transfer.getByLabel('Transfer Group pile').selectOption({ label: 'Found' });
+    await transfer.getByRole('button', { name: 'Transfer now' }).click();
     await expect
       .poll(async () => (await collection()).cards.map((c: any) => c.id))
       .toEqual([first.id]);
@@ -190,49 +168,48 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
     const groupPile = tablet.getByRole('region', { name: 'Found', exact: true });
     await expect(groupPile.getByRole('button', { name: 'Show all', exact: true })).toHaveCount(0);
-    await expect(groupPile.locator('.pile-menu')).toHaveCount(0);
+    await expect(groupPile.getByLabel('Card actions', { exact: true })).toBeVisible();
+    await expect(groupPile.getByRole('button', { name: 'Claim to My Cards' })).toBeVisible();
     await expect(tablet.getByText('Card actions', { exact: true })).toHaveCount(0);
-    await drag(
-      tablet,
-      groupPile.locator('[data-shared-card]'),
-      tablet.getByText('Move to Unsorted', { exact: true }),
-    );
+    await groupPile.locator('article').click();
+    const modal = tablet.getByRole('dialog', { name: 'Show all cards', exact: true });
+    await moveSharedCard(tablet, modal.locator('[data-shared-card]'), 'Unsorted');
+    await modal.getByRole('button', { name: 'Close pile' }).click();
     await expect.poll(async () => (await collection()).cards[0].pile).toBeNull();
-    await drag(tablet, tablet.locator('.tray [data-shared-card]'), groupPile);
+    await moveSharedCard(tablet, tablet.locator('.tray [data-shared-card]'), 'Found');
     await expect.poll(async () => (await collection()).cards[0].pile).not.toBeNull();
     await tablet.getByRole('region', { name: 'Found', exact: true }).locator('article').click();
-    const modal = tablet.getByRole('dialog', { name: 'Show all cards', exact: true });
-    await expect(modal.getByText('My Cards · Claim', { exact: true })).toHaveCount(0);
-    await drag(
-      tablet,
-      modal.locator(`[data-shared-card="${first.id}"]`),
-      modal.getByText('My Cards · Claim', { exact: true }),
-    );
+    await modal.locator(`[data-shared-card="${first.id}"]`).getByRole('button', { name: 'Claim to My Cards' }).tap();
     await expect
       .poll(async () => (await collection(player.id)).cards.map((c: any) => c.id))
       .toEqual([first.id]);
     await expect(tablet.getByRole('heading', { name: 'Group Cards', exact: true })).toBeVisible();
     await modal.getByRole('button', { name: 'Close pile' }).click();
-    await tablet.getByRole('button', { name: /My Cards/ }).click();
+    await tablet.getByRole('button', { name: /^My Cards/ }).click();
     const personal = tablet.locator(`[data-shared-card="${first.id}"]`);
     await expect(personal).toBeVisible();
 
     // Personal drag uses the authenticated organization command, including inside Show all.
     await tablet.getByRole('button', { name: 'New pile', exact: true }).click();
     const personalEditor = tablet.getByRole('dialog', { name: 'Organize collection' });
-    await personalEditor.getByLabel('Pile name').fill('Equipment');
+    const name = 'Equipment for the long voyage beyond the northern harbour';
+    await personalEditor.getByLabel('Pile name').fill(name);
     await personalEditor.getByRole('button', { name: 'Save organization' }).click();
-    const equipment = tablet.getByRole('region', { name: 'Equipment', exact: true });
+    const equipment = tablet.getByRole('region', { name, exact: true });
     await expect(equipment).toBeVisible();
-    await drag(tablet, personal, equipment);
+    await tablet.setViewportSize({ width: 390, height: 844 });
+    await cardAction(tablet, personal, 'Move to');
+    const move = tablet.getByRole('dialog', { name: 'Move card', exact: true });
+    await expect(move.getByRole('radio', { name, exact: true })).toBeChecked();
+    await expect(move.getByRole('button', { name: 'Move', exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await move.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+    await tablet.screenshot({ path: info.outputPath('player-move-card-narrow.png') });
+    await move.getByRole('button', { name: 'Move', exact: true }).tap();
+    await tablet.setViewportSize({ width: 800, height: 1280 });
     await expect.poll(async () => (await collection(player.id)).cards[0].pile).not.toBeNull();
     await equipment.locator('article').click();
     const personalAll = tablet.getByRole('dialog', { name: 'Show all cards', exact: true });
-    await drag(
-      tablet,
-      personalAll.locator(`[data-shared-card="${first.id}"]`),
-      personalAll.getByText('Move to Unsorted', { exact: true }),
-    );
+    await moveSharedCard(tablet, personalAll.locator(`[data-shared-card="${first.id}"]`), 'Unsorted');
     await expect.poll(async () => (await collection(player.id)).cards[0].pile).toBeNull();
     await personalAll.getByRole('button', { name: 'Close pile' }).click();
     // A control tap must flip without starting a drag or opening the expanded reader.
@@ -251,12 +228,21 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await expect(
       tablet.getByRole('dialog', { name: 'Expanded card', exact: true }),
     ).not.toBeVisible();
-    await drag(tablet, personal, tablet.getByText('Remove · confirm', { exact: true }));
+    await cardAction(tablet, personal, 'Return to Group');
+    await expect(tablet.getByText('Card returned to Group.', { exact: true })).toBeVisible();
+    await expect(tablet.getByRole('heading', { name: 'My Cards', exact: true })).toBeVisible();
+    await expect.poll(async () => (await collection()).cards.map((card: any) => [card.id, card.pile]))
+      .toEqual([[first.id, null]]);
+    await tablet.getByRole('button', { name: /^Group/ }).click();
+    await tablet.locator('.tray [data-shared-card]').getByRole('button', { name: 'Claim to My Cards' }).tap();
+    await tablet.getByRole('button', { name: /^My Cards/ }).click();
+    await expect(personal).toBeVisible();
+    await cardAction(tablet, personal, 'Remove');
     const remove = tablet.getByRole('dialog', { name: 'Remove inventory' });
     await expect(remove).toBeVisible();
     await remove.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect((await collection(player.id)).cards[0].id).toBe(first.id);
-    await drag(tablet, personal, tablet.getByText('Remove · confirm', { exact: true }));
+    await cardAction(tablet, personal, 'Remove');
     await remove.getByRole('button', { name: 'Confirm removal', exact: true }).click();
     await expect.poll(async () => (await collection(player.id)).cards.length).toBe(0);
     await tablet.screenshot({ path: info.outputPath('tablet-after-removal.png'), fullPage: true });
@@ -270,7 +256,58 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
   }
 });
 
-test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', async ({
+test('players return direct DM gifts and transferred Inventory to Group', async ({ request, browser }) => {
+  const root = await mkdtemp(join(tmpdir(), 'sharing-return-'));
+  const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, hasTouch: true });
+  try {
+    const { campaign, session, item } = await seed(request, root);
+    const prefix = `/api/campaigns/${campaign}/sharing`;
+    const player = await (await request.post(`${prefix}/players`, { data: { displayName: 'Mira' } })).json();
+    const preview = await (await request.post(`${prefix}/preview`, { data: { session, item } })).json();
+    const cards = [];
+    for (const route of ['gift', 'transfer']) {
+      const response = await request.post(`${prefix}/cards`, { data: {
+        operation: crypto.randomUUID(), session, item, fingerprint: preview.fingerprint,
+        mode: 'INVENTORY', recipient: route === 'gift' ? player.id : null, revealBack: route === 'gift',
+      } });
+      expect(response.ok(), await response.text()).toBe(true);
+      const card = await response.json();
+      cards.push(card);
+      if (route === 'transfer') {
+        const transfer = await request.post(`${prefix}/cards/${card.id}/transfer`, { data: { recipient: player.id } });
+        expect(transfer.ok(), await transfer.text()).toBe(true);
+      }
+    }
+    await request.put(`/api/campaigns/${campaign}/selection`, { data: {} });
+    const gateway = await (await request.post('/api/gateway/enable', { data: {} })).json();
+    const invite = await (await request.post(`${prefix}/players/${player.id}/pairing`, { data: {} })).json();
+    const tablet = await context.newPage();
+    await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
+    await tablet.getByRole('button', { name: /^My Cards/ }).click();
+    for (const card of cards) {
+      await cardAction(tablet, tablet.locator(`.tray [data-shared-card="${card.id}"]`), 'Return to Group');
+      await expect(tablet.getByText('Card returned to Group.', { exact: true })).toBeVisible();
+      await expect(tablet.getByRole('heading', { name: 'My Cards', exact: true })).toBeVisible();
+      await expect(tablet.locator(`.tray [data-shared-card="${card.id}"]`)).toHaveCount(0);
+      const group = await (await request.get(`${prefix}/collection`)).json();
+      expect(group.cards.find((entry: any) => entry.id === card.id)).toMatchObject({
+        id: card.id, pile: null, backRevealed: card.backRevealed, visible: card.visible,
+      });
+    }
+    await tablet.getByRole('button', { name: /^Group/ }).click();
+    for (const card of cards) {
+      const returned = tablet.locator(`.tray [data-shared-card="${card.id}"]`);
+      await expect(returned).toBeVisible();
+      await expect(returned.getByRole('button', { name: 'Claim to My Cards' })).toBeVisible();
+    }
+  } finally {
+    await request.post('/api/gateway/disable', { data: {} }).catch(() => {});
+    await context.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('G3.5 touch opens Claim, swipe scrolls and cancellation never mutates', async ({
   page,
   request,
   browser,
@@ -340,7 +377,6 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     let box = (await cards.first().boundingBox())!;
     await touch('touchStart', box.x + 100, box.y + 100);
     await expect(cards.first()).toHaveClass(/sharing-grabbed/);
-    await expect(tablet.locator('.sharing-drop-eligible').first()).toBeVisible();
     await touch('touchEnd');
     await expect(tablet.locator('.sharing-grabbed')).toHaveCount(0);
     await expect(
@@ -348,12 +384,14 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     ).not.toBeVisible();
     expect((await (await request.get(`${prefix}/collection`)).json()).cards).toHaveLength(3);
 
-    await touch('touchStart', box.x + 100, box.y + 100);
-    await tablet.waitForTimeout(230);
-    await touch('touchMove', box.x + 115, box.y + 105);
-    await expect(tablet.locator('.sharing-drop-eligible').first()).toBeVisible();
+    const held = cards.first();
+    await held.scrollIntoViewIfNeeded();
+    box = (await held.boundingBox())!;
+    await touch('touchStart', box.x + 100, box.y + 150);
+    await expect(held).toHaveClass(/sharing-grabbed/);
+    await touch('touchMove', box.x + 120, box.y + 155);
     await touch('touchCancel');
-    await expect(tablet.locator('.sharing-drop-eligible')).toHaveCount(0);
+    await expect(tablet.locator('.sharing-grabbed')).toHaveCount(0);
     expect((await (await request.get(`${prefix}/collection`)).json()).cards).toHaveLength(3);
     // Escape cancels a mouse drag even if released over an eligible target.
     box = (await cards.first().boundingBox())!;
@@ -361,22 +399,17 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     await tablet.mouse.down();
     await tablet.mouse.move(box.x + 120, box.y + 105);
     await tablet.keyboard.press('Escape');
-    const target = tablet.getByRole('button', { name: /My Cards/ }),
+    const target = tablet.getByRole('button', { name: /^My Cards/ }),
       to = (await target.boundingBox())!;
     await tablet.mouse.move(to.x + 10, to.y + 10);
     await tablet.mouse.up();
     expect((await (await request.get(`${prefix}/collection`)).json()).cards).toHaveLength(3);
+    const dest = to;
     await cards.first().scrollIntoViewIfNeeded();
     box = (await cards.first().boundingBox())!;
-    await touch('touchStart', box.x + 100, box.y + 100);
-    await tablet.waitForTimeout(230);
-    await touch('touchMove', box.x + 115, box.y + 105);
-    const dest = (await target.boundingBox())!;
-    await touch('touchMove', dest.x + dest.width / 2, dest.y + dest.height / 2);
-    await expect(target).toHaveCSS('outline-style', 'solid');
-    await expect(target).toHaveClass(/sharing-drop-hover/);
-    await tablet.screenshot({ path: info.outputPath('touch-claim-target.png'), fullPage: true });
-    await touch('touchEnd');
+    await tablet.touchscreen.tap(box.x + 100, box.y + 100);
+    const expanded = tablet.getByRole('dialog', { name: 'Expanded card' });
+    await expanded.getByRole('button', { name: 'Claim to My Cards' }).tap();
     await expect
       .poll(
         async () =>
@@ -397,7 +430,7 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     await tablet.mouse.down();
     await tablet.mouse.move(box.x + 120, box.y + 105);
     await request.post(`${prefix}/cards/${disappearing}/remove`, { data: {} });
-    await expect(tablet.locator('.sharing-drop-eligible')).toHaveCount(0, { timeout: 10000 });
+    await expect(tablet.locator('.sharing-grabbed')).toHaveCount(0, { timeout: 10000 });
     await tablet.mouse.move(dest.x + dest.width / 2, dest.y + dest.height / 2);
     await tablet.mouse.up();
     expect(
@@ -412,7 +445,7 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     await tablet.mouse.move(box.x + 120, box.y + 105);
     await tablet.route('**/player-api/collections', (route) => route.abort('connectionfailed'));
     await expect(tablet.getByText(/Connection lost/)).toBeVisible({ timeout: 10000 });
-    await expect(tablet.locator('.sharing-drop-eligible')).toHaveCount(0);
+    await expect(tablet.locator('.sharing-grabbed')).toHaveCount(0);
     await tablet.mouse.move(dest.x + dest.width / 2, dest.y + dest.height / 2);
     await tablet.mouse.up();
     expect(
@@ -425,7 +458,7 @@ test('G3.5 touch hold claims, swipe scrolls and cancellation never mutates', asy
     // A completed refresh after denial removes both readable content and gesture affordances.
     await request.put(`${prefix}/players/${player.id}/active`, { data: { active: false } });
     await expect(cards).toHaveCount(0, { timeout: 10000 });
-    await expect(tablet.locator('.sharing-drop-eligible')).toHaveCount(0);
+    await expect(tablet.locator('.sharing-grabbed')).toHaveCount(0);
   } finally {
     await request.post('/api/gateway/disable', { data: {} }).catch(() => {});
     await context.close();
@@ -489,20 +522,22 @@ test('G3.5 anchored modal reorder preserves cover, polling preserves drag and ha
       .toEqual([ids[2], ids[0], ids[1]]);
     expect((await collection()).piles[0].cover).toBe(ids[0]);
     await all.screenshot({ path: info.outputPath('modal-reordered.png') });
-    const source = all.locator(`[data-shared-card="${ids[1]}"]`),
-      box = (await source.boundingBox())!;
-    await page.mouse.move(box.x + 100, box.y + 90);
+    const source = all.locator(`[data-shared-card="${ids[1]}"]`);
+    await source.scrollIntoViewIfNeeded();
+    const box = (await source.boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + 150);
     await page.mouse.down();
-    await page.mouse.move(box.x + 120, box.y + 95);
+    await page.mouse.move(box.x + 120, box.y + 155, { steps: 5 });
+    await expect(all.locator('.cdk-drag-preview')).toBeVisible();
     // Wait for a real complete refresh while the pointer remains held.
     const polling = page.waitForResponse(
       (r) => r.url().includes('/sharing/collection') && r.request().method() === 'GET',
     );
     await polling;
-    await expect(all.getByText('Move to Unsorted', { exact: true })).toBeVisible();
-    const target = (await all.getByText('Move to Unsorted', { exact: true }).boundingBox())!;
-    await page.mouse.move(target.x + 10, target.y + 10);
+    await expect(all.locator('.cdk-drag-preview')).toBeVisible();
+    await page.mouse.move(2, 2);
     await page.mouse.up();
+    await moveSharedCard(page, source, 'Unsorted');
     await expect
       .poll(async () => (await collection()).cards.find((c: any) => c.id === ids[1]).pile)
       .toBeNull();
@@ -524,27 +559,22 @@ test('G3.5 anchored modal reorder preserves cover, polling preserves drag and ha
     await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
     const handout = tablet.locator('.tray [data-shared-card]').first();
     await expect(handout).toBeVisible();
-    const h = (await handout.boundingBox())!;
-    await tablet.mouse.move(h.x + 100, h.y + 90);
-    await tablet.mouse.down();
-    await tablet.mouse.move(h.x + 125, h.y + 95);
-    await expect(tablet.getByText('My Cards · Claim', { exact: true })).toHaveCount(0);
-    await expect(tablet.getByText('Remove · confirm', { exact: true })).toHaveCount(0);
-    await tablet.mouse.move(2, 2);
-    await tablet.mouse.up();
-    expect((await collection()).cards).toHaveLength(3);
+    const expandedHandout = await expandedCard(tablet, handout);
+    await expect(expandedHandout.getByRole('button', { name: 'Claim to My Cards' })).toHaveCount(0);
+    await expandedHandout.getByLabel('Card actions', { exact: true }).click();
+    await expect(expandedHandout.getByRole('button', { name: 'Remove…' })).toHaveCount(0);
+    await tablet.keyboard.press('Escape');
+    await expect(expandedHandout).toBeVisible();
+    await expandedHandout.locator('article').click();
+    await expect(expandedHandout).toBeHidden();
     const handoutId = await handout.getAttribute('data-shared-card');
-    await drag(tablet, handout, tablet.getByRole('region', { name: 'Handouts', exact: true }));
+    await moveSharedCard(tablet, handout, 'Handouts');
     await expect
       .poll(async () => (await collection()).cards.find((c: any) => c.id === handoutId).pile)
       .toBe(pile.id);
     await tablet.getByRole('region', { name: 'Handouts', exact: true }).locator('article').click();
     const playerAll = tablet.getByRole('dialog', { name: 'Show all cards', exact: true });
-    await drag(
-      tablet,
-      playerAll.locator(`[data-shared-card="${handoutId}"]`),
-      playerAll.getByText('Move to Unsorted', { exact: true }),
-    );
+    await moveSharedCard(tablet, playerAll.locator(`[data-shared-card="${handoutId}"]`), 'Unsorted');
     await expect
       .poll(async () => (await collection()).cards.find((c: any) => c.id === handoutId).pile)
       .toBeNull();

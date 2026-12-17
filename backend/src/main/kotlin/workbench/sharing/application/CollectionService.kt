@@ -10,7 +10,12 @@ class CollectionService(private val identity: PlayerAccess, private val cards: S
     private val tx: Transactions, private val layouts: CardLayoutCalculator, private val piles: PileStore) : PlayerCards {
     override fun collections(campaign: UUID, credential: String?) = tx.run { either {
         val player=identity.identify(campaign, credential).bind()
-        PlayerCollections(player, SharedCollection(cards.cards(campaign, null),piles.piles(campaign,null)).forPlayer(), SharedCollection(cards.cards(campaign, player.player),piles.piles(campaign,player.player)).forPlayer())
+        PlayerCollections(
+            player,
+            SharedCollection(cards.cards(campaign, null), piles.piles(campaign, null)).forPlayer(),
+            SharedCollection(cards.cards(campaign, player.player), piles.piles(campaign, player.player)).forPlayer(),
+            cards.returnableCardIds(campaign, player.player),
+        )
     } }
     override fun artwork(campaign: UUID, credential: String?, card: UUID) = image(campaign, credential, card, false)
     override fun detailsImage(campaign: UUID, credential: String?, card: UUID) = image(campaign, credential, card, true)

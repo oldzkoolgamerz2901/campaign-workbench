@@ -1,5 +1,9 @@
 @if (enemyAction() && state.campaign(); as campaign) {
-  <enemy-picker [campaign]="campaign" (chosen)="chooseEnemy($event)" (cancelled)="enemyAction.set(null)" />
+  <enemy-picker
+    [campaign]="campaign"
+    (chosen)="chooseEnemy($event)"
+    (cancelled)="enemyAction.set(null)"
+  />
 }
 <div class="writing-desk">
   <workbench-header
@@ -16,16 +20,19 @@
       headerActions
       matButton
       aria-label="More writing actions"
-      workbenchActionMenu [matMenuTriggerFor]="writingActions"
+      workbenchActionMenu
+      [matMenuTriggerFor]="writingActions"
     >
       ⋯
     </button>
   </workbench-header>
   <mat-menu #writingActions="matMenu" [hasBackdrop]="false">
     <button mat-menu-item (click)="management.set(!management())">Manage campaign</button>
-    <button mat-menu-item (click)="router.navigate(['/writing/recovery'])">Writing recovery</button>
+    <button mat-menu-item (click)="router.navigate(['/writing/recovery'])">
+      Writing backup and restore
+    </button>
     <button mat-menu-item (click)="reviewExport()" [disabled]="!state.current()">
-      Export history
+      Export to campaign
     </button>
     <button
       mat-menu-item
@@ -42,28 +49,12 @@
       <small>{{ draft.fields.type }}</small>
     }
     <span class="spacer"></span>
-    <button
-      matButton
-      aria-controls="writing-support"
-      [attr.aria-expanded]="previewOpen()"
-      (click)="previewOpen.set(!previewOpen())"
-    >
-      {{ previewOpen() ? 'Hide supporting panel' : 'Show supporting panel' }}
-    </button>
-    <button
-      matButton="filled"
-      (click)="reviewExport()"
-      [disabled]="!state.current() || state.deleting()"
-    >
-      Export to campaign
-    </button>
   </div>
-  @if (management()) {
-    <campaign-controls
-      [ready]="ready() && !state.deleting() && state.status() === 'saved'"
-      (close)="management.set(false); registered()"
-    />
-  }
+  <campaign-controls
+    [opened]="management()"
+    [ready]="ready() && !state.deleting() && state.status() === 'saved'"
+    (close)="management.set(false); registered()"
+  />
   @if (sourceNotice()) {
     <p role="status">{{ sourceNotice() }}</p>
   }
@@ -95,7 +86,6 @@
     }
     <div
       class="writing-columns"
-      [class.preview-hidden]="!previewOpen()"
       [hidden]="!ready()"
       [attr.aria-busy]="!ready() || state.loading() || state.deleting()"
     >
@@ -185,8 +175,12 @@
             >
               Create document
             </button>
-            <button matButton="outlined" type="button" (click)="enemyAction.set('create')"
-              [disabled]="!ready() || state.loading() || state.deleting() || !state.catalog()">
+            <button
+              matButton="outlined"
+              type="button"
+              (click)="enemyAction.set('create')"
+              [disabled]="!ready() || state.loading() || state.deleting() || !state.catalog()"
+            >
               New NPC from enemy library
             </button>
           </form>
@@ -251,14 +245,34 @@
               @if (state.artworkError()) {
                 <p role="alert">{{ state.artworkError() }}</p>
               }
-              <label>Details image<input type="file" aria-label="Details image"
-                accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                (change)="chooseDetailsImage($event)" /></label>
-              <p class="hint">One additional image in Details · JPEG, PNG or WebP · at most 10 MiB. Always available on a shared card, including before Reveal back. Markdown export does not include it.</p>
-              <button type="button" (click)="state.removeDetailsImage()"
-                [disabled]="!draft.detailsImage && !state.localDetailsImage()">Remove Details image</button>
-              @if (state.pendingDetailsImage() !== 'keep') { <p role="status">Unsaved Details image {{ state.pendingDetailsImage() === 'remove' ? 'removal' : 'selection' }}</p> }
-              @if (state.detailsImageError()) { <p role="alert">{{ state.detailsImageError() }}</p> }
+              <label
+                >Details image<input
+                  type="file"
+                  aria-label="Details image"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                  (change)="chooseDetailsImage($event)"
+              /></label>
+              <p class="hint">
+                One additional image in Details · JPEG, PNG or WebP · at most 10 MiB. Always
+                available on a shared card, including before Reveal back. Markdown export does not
+                include it.
+              </p>
+              <button
+                type="button"
+                (click)="state.removeDetailsImage()"
+                [disabled]="!draft.detailsImage && !state.localDetailsImage()"
+              >
+                Remove Details image
+              </button>
+              @if (state.pendingDetailsImage() !== 'keep') {
+                <p role="status">
+                  Unsaved Details image
+                  {{ state.pendingDetailsImage() === 'remove' ? 'removal' : 'selection' }}
+                </p>
+              }
+              @if (state.detailsImageError()) {
+                <p role="alert">{{ state.detailsImageError() }}</p>
+              }
               <div class="metadata-row">
                 <label
                   >Content type<select
@@ -291,11 +305,12 @@
                   (ngModelChange)="state.edit({ path: $event })"
               /></label>
               <p class="hint">
-                Export and placement checks appear below. Place downloaded files in the campaign repository manually.
+                Use Export to campaign in the actions menu for export and placement checks. Place
+                downloaded files in the campaign repository manually.
               </p>
             </details>
           </div>
-          <label [hidden]="editorTab() !== 'document'">
+          <label [hidden]="editorTab() !== 'card'">
             Quote (optional)
             <textarea
               [ngModel]="draft.fields.quote ?? ''"
@@ -303,7 +318,7 @@
               aria-label="Card quote"
             ></textarea>
           </label>
-          <label [hidden]="editorTab() !== 'document'"
+          <label [hidden]="editorTab() !== 'card'"
             >Card back text<textarea
               rows="6"
               spellcheck="true"
@@ -311,16 +326,24 @@
               (ngModelChange)="state.edit({ backText: $event })"
             ></textarea>
           </label>
-          <stats-editor [value]="draft.fields.stats ?? null" (statsChange)="state.edit({ stats: $event })">
+          <stats-editor
+            [hidden]="editorTab() !== 'card'"
+            [value]="draft.fields.stats ?? null"
+            (statsChange)="state.edit({ stats: $event })"
+          >
             @if (draft.fields.type === 'npc') {
-              <button type="button" (click)="enemyAction.set('load')"
-                [disabled]="state.loadingStats() || state.conflict() || state.deleteFailed()">
+              <button
+                type="button"
+                (click)="enemyAction.set('load')"
+                [disabled]="state.loadingStats() || state.conflict() || state.deleteFailed()"
+              >
                 {{ state.loadingStats() ? 'Loading stats…' : 'Load from enemy library' }}
               </button>
             }
           </stats-editor>
-          <p class="hint" [hidden]="editorTab() !== 'document'">
-            Plain text for the back of the physical card. Long text continues in Details; the card itself does not scroll.
+          <p class="hint" [hidden]="editorTab() !== 'card'">
+            Plain text for the back of the physical card. Long text continues in Details; the card
+            itself does not scroll.
           </p>
           <label [hidden]="editorTab() !== 'document'"
             >Markdown body<textarea
@@ -348,108 +371,26 @@
             }
           }
         </fieldset>
-        <aside
-          id="writing-support"
-          class="support-panel"
-          aria-label="Supporting panel"
-          [hidden]="!previewOpen()"
-        >
-          <nav class="support-tabs" aria-label="Supporting panel modes">
-            <button
-              matButton
-              [attr.aria-pressed]="support() === 'preview'"
-              (click)="support.set('preview')"
-            >
-              Preview
-            </button>
-            <button
-              matButton
-              [attr.aria-pressed]="support() === 'library'"
-              (click)="support.set('library')"
-            >
-              Library
-            </button>
-          </nav>
-          <div class="support-content" tabindex="0" role="region" aria-label="Supporting content">
-            <section
-              class="preview-panel"
-              aria-label="Card preview"
-              tabindex="0"
-              [hidden]="!previewOpen() || support() !== 'preview'"
-            >
-              <nav class="preview-tabs">
-                <button
-                  matButton
-                  aria-label="Card preview"
-                  [attr.aria-pressed]="!full()"
-                  (click)="full.set(false)"
-                >
-                  Card</button
-                ><button
-                  matButton
-                  aria-label="Full document"
-                  [attr.aria-pressed]="full()"
-                  (click)="full.set(true)"
-                >
-                  Document
-                </button>
-              </nav>
-              @if (state.previewError()) {
-                <p role="alert">{{ state.previewError() }}</p>
-              }
-              <details #fitDetails (toggle)="fitPreviewOpen.set(fitDetails.open)">
-                <summary>Check physical card fit</summary>
-                @if (state.preview()?.layout; as layout) {
-                  @if (fitPreviewOpen()) {
-                    <card-fit-preview [layout]="layout" />
-                  }
-                } @else {
-                  <p role="status">Card fit has not been checked for the current text.</p>
-                }
-              </details>
-              @if (!full()) {
-                <playing-card
-                  [artwork]="state.pendingArtwork() === 'remove' ? null : artwork.draft(draft)"
-                  [localArtwork]="state.localArtwork()"
-                  [detailsImage]="state.pendingDetailsImage() === 'remove' ? null : artwork.details(draft)"
-                  [localDetailsImage]="state.localDetailsImage()"
-                  [title]="draft.fields.title"
-                  [type]="draft.fields.type"
-                  [tags]="
-                    state.preview()?.preview?.classification?.metadata?.tags ?? draft.fields.tags
-                  "
-                  [summary]="draft.fields.summary"
-                  [quote]="draft.fields.quote ?? ''"
-                  [backText]="draft.fields.backText ?? ''" [stats]="draft.fields.stats ?? null"
-                  [visibilityKey]="draft.id"
-                  [context]="draft.id + ':' + draft.revision"
-                  (openDocument)="full.set(true)"
-                />
-              } @else {
-                <p class="hint">
-                  Links checked against capture {{ state.preview()?.capture ?? 'unavailable' }}.
-                  Card references require separate export and placement.
-                </p>
-                <draft-reader
-                  [preview]="state.preview()?.preview ?? null"
-                  [checkedLinks]="state.preview()?.checkedLinks ?? []"
-                  (followTarget)="followTarget($event)"
-                />
-              }
-            </section>
-            @if (previewOpen() && support() === 'library') {
-              <section
-                class="reference-panel"
-                aria-label="Writing reference panel"
-                [hidden]="!previewOpen() || support() !== 'library'"
-              >
-                <library-references
-                  [campaign]="state.campaign()!"
-                  (openDocument)="openReference($event)"
-                />
-              </section>
-            }
-          </div>
+        <aside class="preview-panel" aria-label="Card preview">
+          <playing-card
+            [artwork]="state.pendingArtwork() === 'remove' ? null : artwork.draft(draft)"
+            [localArtwork]="state.localArtwork()"
+            [detailsImage]="
+              state.pendingDetailsImage() === 'remove' ? null : artwork.details(draft)
+            "
+            [localDetailsImage]="state.localDetailsImage()"
+            [title]="draft.fields.title"
+            [type]="draft.fields.type"
+            [tags]="draft.fields.tags"
+            [summary]="draft.fields.summary"
+            [quote]="draft.fields.quote ?? ''"
+            [backText]="draft.fields.backText ?? ''"
+            [stats]="draft.fields.stats ?? null"
+            [visibilityKey]="draft.id"
+            [context]="draft.id"
+            [steadyPreview]="true"
+            [documentAvailable]="false"
+          />
         </aside>
         <writing-export-panel
           #exportPanel
@@ -462,14 +403,14 @@
           <p class="eyebrow">FROM IDEA TO PLAY</p>
           <h3>Make a card for your campaign.</h3>
           <p>
-            Choose a group, start with suggested headings, and write. Your card and full-document
-            previews share the same saved card.
+            Choose a group, start with suggested headings, and write. Your card preview updates as
+            you write.
           </p>
           <p class="hint">
             Cards save locally. Edit a Library document or create a new card, then inspect and
             download Markdown. Place it manually in the campaign folder, then explicitly refresh
             Library. Add saved cards to sessions from Library, or back up cards through Writing
-            recovery.
+            backup and restore.
           </p>
         </section>
       }

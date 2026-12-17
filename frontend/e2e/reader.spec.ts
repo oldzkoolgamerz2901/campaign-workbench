@@ -124,9 +124,21 @@ ${'code-token'.repeat(160)}
       .getByRole('button', { name: /Long reader/ })
       .click();
     await expect(live.getByText('Secret opening.', { exact: true })).toBeHidden();
+    const documentTools = live.getByRole('button', { name: 'Document tools' });
+    await documentTools.click();
+    await live.getByRole('button', { name: 'Card', exact: true }).click();
+    await expect(live.locator('playing-card article')).toBeVisible();
+    await expect(page.getByRole('menu')).toBeHidden();
+    await live.getByRole('button', { name: 'Document', exact: true }).click();
     await live.getByRole('button', { name: 'Quick reference', exact: true }).click();
     await expect(live.locator('h2:focus')).toHaveText('Quick reference');
-    await live.getByText('Document outline', { exact: true }).click();
+    await expect(live.getByRole('navigation', { name: 'Document outline' })).toHaveCount(0);
+    await documentTools.press('Enter');
+    await expect(page.getByRole('menuitem', { name: 'Document outline' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(documentTools).toBeFocused();
+    await documentTools.press('Enter');
+    await page.getByRole('menuitem', { name: 'Document outline' }).press('Enter');
     await live
       .getByRole('button', { name: 'Focus section: Mechanics', exact: true })
       .press('Enter');
@@ -134,14 +146,15 @@ ${'code-token'.repeat(160)}
       live.getByText('Roll 2d6 and retain every exception.', { exact: true }),
     ).toBeVisible();
     await live.getByRole('button', { name: 'Show full document', exact: true }).click();
-    await live.getByRole('button', { name: 'Expand all', exact: true }).click();
+    await documentTools.click();
+    await page.getByRole('menuitem', { name: 'Expand all', exact: true }).click();
     await expect(live.getByText('Authored design commentary.', { exact: true })).toBeVisible();
     await expect(live.locator('img')).toHaveCount(0);
     expect(await page.evaluate(() => 'readerInjected' in window)).toBe(false);
     expect(remote).toEqual([]);
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&view=prepare`);
     const setPanel = async (name: string, show: boolean) => {
-      if (name === 'notes') {
+      if (name === 'notes' && (await page.locator('.reading-desk').count())) {
         const button = page.getByRole('button', {
           name: /^(Hide|Show) (notes|Notes \/ Document panel)$/,
         });
@@ -176,7 +189,9 @@ ${'code-token'.repeat(160)}
     await contents.getByLabel('Find in session', { exact: true }).fill('Long reader');
     await contents.getByRole('button', { name: 'Long reader', exact: true }).click();
     await frozen.getByRole('link', { name: 'Missing', exact: true }).click();
-    await expect(frozen.getByRole('status')).toContainText('outside the captured');
+    await expect(
+      frozen.getByRole('status').filter({ hasText: 'outside the captured' }),
+    ).toBeVisible();
     await page.getByLabel('Item Markdown notes').fill('Durable **reader** reminder.');
     await expect(page.getByLabel('Session save status')).toHaveText('Saved');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -243,9 +258,12 @@ ${'code-token'.repeat(160)}
     await page.reload();
     await contents.getByLabel('Find in session', { exact: true }).fill('Long reader');
     await contents.getByRole('button', { name: 'Long reader', exact: true }).click();
-    await frozen.getByRole('button', { name: 'Expand all', exact: true }).click();
+    await frozen.getByRole('button', { name: 'Document tools' }).click();
+    await page.getByRole('menuitem', { name: 'Expand all', exact: true }).click();
     await expect(frozen).toContainText('Secret opening.');
-    await expect(frozen).toContainText('Authored reader summary.');
+    await frozen.getByRole('button', { name: 'Card', exact: true }).click();
+    await expect(frozen.locator('playing-card')).toContainText('Authored reader summary.');
+    await frozen.getByRole('button', { name: 'Document', exact: true }).click();
     const persisted = await (
       await request.get(`/api/campaigns/${campaign.id}/sessions/${session.id}`)
     ).json();

@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('Write support modes use available height and retain independent editor context', async ({
+test('WRITE-01–06 permanent preview and Card-only fields retain editor context at each viewport', async ({
   page,
   request,
 }, info) => {
@@ -36,48 +36,30 @@ test('Write support modes use available height and retain independent editor con
     ).toBe(true);
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Panel context');
-    const modes = page.getByRole('navigation', { name: 'Supporting panel modes' });
-    const library = modes.getByRole('button', { name: 'Library', exact: true });
-    const preview = modes.getByRole('button', { name: 'Preview', exact: true });
-    await page.getByRole('button', { name: 'Full document', exact: true }).click();
-    await expect(page.locator('select[aria-label="Supporting panel"]')).toHaveCount(0);
     for (const [width, height] of [
       [1280, 800],
       [1440, 900],
       [390, 844],
     ]) {
       await page.setViewportSize({ width, height });
-      await library.focus();
-      await page.keyboard.press('Enter');
-      await expect(library).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.reference-row')).toHaveCount(36);
-      const content = page.locator('.support-content');
-      await expect(content).toBeVisible();
-      expect(await content.evaluate((el) => el.clientHeight)).toBeGreaterThan(300);
-      expect(
-        await page.locator('.reference-list').evaluate((el) => getComputedStyle(el).maxHeight),
-      ).toBe('none');
-      const editorScroll = await page.locator('.draft-editor').evaluate((el) => el.scrollTop);
-      await content.focus();
-      await page.keyboard.press('PageDown');
-      await expect.poll(() => content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      expect(await content.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-      expect(await page.locator('.draft-editor').evaluate((el) => el.scrollTop)).toBe(editorScroll);
-      await page.getByRole('button', { name: 'Hide supporting panel', exact: true }).click();
-      await expect(modes).toBeHidden();
-      await page.getByRole('button', { name: 'Show supporting panel', exact: true }).click();
-      await expect(library).toHaveAttribute('aria-pressed', 'true');
-      await preview.click();
-      await expect(
-        page.getByRole('button', { name: 'Full document', exact: true }),
-      ).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.getByLabel('Markdown body', { exact: true })).toHaveValue(
-        /Long writing passage/,
-      );
-      await library.click();
-      await content.evaluate((el) => {
-        el.scrollTop = 0;
-      });
+      const card = page.locator('.preview-panel playing-card');
+      await expect(card).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Supporting panel modes' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /supporting panel/ })).toHaveCount(0);
+      await expect(page.getByLabel('Markdown body')).toHaveValue(/Long writing passage/);
+      await page
+        .getByRole('navigation', { name: 'Editing tabs' })
+        .getByRole('button', { name: 'Card', exact: true })
+        .click();
+      await expect(page.getByLabel('Card quote')).toBeVisible();
+      await expect(page.getByLabel('Card back text', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Markdown body')).toBeHidden();
+      await page
+        .getByRole('navigation', { name: 'Editing tabs' })
+        .getByRole('button', { name: 'Document', exact: true })
+        .click();
+      await expect(page.getByLabel('Card quote')).toBeHidden();
+      await expect(page.getByLabel('Card back text', { exact: true })).toBeHidden();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );

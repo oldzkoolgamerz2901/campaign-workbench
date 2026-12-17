@@ -76,10 +76,10 @@ export const LIBRARY_FILTER_STATE = new InjectionToken<FilterState>('Library fil
       min-width: 0;
     }
     .query {
-      flex: 1 1 180px;
+      flex: 1 1 var(--library-query-basis, 180px);
     }
     .type {
-      flex: 0 1 130px;
+      flex: 0 1 var(--library-type-basis, 130px);
     }
     input,
     select {

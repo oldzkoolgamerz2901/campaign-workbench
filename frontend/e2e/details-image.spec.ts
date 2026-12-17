@@ -45,7 +45,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
     await page.getByLabel('Details image', { exact: true }).setInputFiles({ name: 'harbour-map.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') });
     await expect(page.getByRole('alert')).toContainText('Map upload unavailable.');
     let details = await readImage(page, page.locator('writing-workspace playing-card'));
-    await details.getByRole('button', { name: 'Close details', exact: true }).click();
+    await details.press('Escape');
     expect((await (await request.get(`/api/campaigns/${campaign.id}/drafts/${draft.id}`)).json()).detailsImage).toBeUndefined();
     await page.unroute(upload);
     const saved = page.waitForResponse((response) => response.url().endsWith(`/drafts/${draft.id}/details-image`) && response.ok());
@@ -58,7 +58,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
       await page.setViewportSize({ width, height: 900 });
       await page.screenshot({ path: info.outputPath(`details-map-${width}.png`), fullPage: true });
     }
-    await details.getByRole('button', { name: 'Close details', exact: true }).click();
+    await details.press('Escape');
     let session = await (await request.post(`/api/campaigns/${campaign.id}/sessions`, { data: { title: 'Map session', objective: '' } })).json();
     const entry = (await (await request.get(`/api/campaigns/${campaign.id}/cards`)).json()).entries.find((value: any) => value.draft === draft.id);
     const add = await request.post(`/api/campaigns/${campaign.id}/sessions/${session.id}/library`, { data: { revision: session.revision, key: entry.key, capture: null, draft: draft.id, draftRevision: draft.revision } });
@@ -77,7 +77,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
     details = await readImage(page, review.locator('playing-card'));
     await expect(details).toContainText('Back not revealed');
     await expect(details).not.toContainText('CD4_PRIVATE_BACK');
-    await details.getByRole('button', { name: 'Close details', exact: true }).click();
+    await details.press('Escape');
     await review.getByRole('button', { name: 'Confirm sharing' }).click();
     await expect(review).toBeHidden();
     const gateway = await (await request.post('/api/gateway/enable', { data: {} })).json();
@@ -89,7 +89,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
     await expect(details).toContainText('Back not revealed');
     await expect(tablet.locator('body')).not.toContainText('CD4_PRIVATE_BACK');
     await expect(tablet.locator('body')).not.toContainText('CD4_PRIVATE_SOURCE');
-    await details.getByRole('button', { name: 'Close details', exact: true }).click();
+    await details.press('Escape');
     await expect(card.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
     // A fresh failed read exposes Retry in the same Details window.
     await tablet.route('**/player-api/cards/*/details-image', (route) => route.abort());
@@ -100,7 +100,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
     await tablet.unroute('**/player-api/cards/*/details-image');
     await details.getByRole('button', { name: 'Image unavailable · Retry', exact: true }).click();
     await expect(details.getByRole('img', { name: 'Additional card image', exact: true })).toHaveAttribute('src', /^blob:/);
-    await details.getByRole('button', { name: 'Close details', exact: true }).click();
+    await details.press('Escape');
     // Removing live preparation prunes its images, without affecting the distributed copy.
     const removed = await request.put(`/api/campaigns/${campaign.id}/sessions/${session.id}`, { data: { revision: session.revision, title: session.title, objective: session.objective, notes: session.notes, items: [] } });
     expect(removed.ok(), await removed.text()).toBe(true);

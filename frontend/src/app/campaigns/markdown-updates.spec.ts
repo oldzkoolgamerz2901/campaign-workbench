@@ -50,6 +50,7 @@ describe('C3 Markdown selection', () => {
           useValue: {
             campaign: () => 'campaign',
             markdownCatalogue: async () => entries,
+            markdownAttention: () => false,
             notice: { set: vi.fn() },
             reload,
             loading: () => false,

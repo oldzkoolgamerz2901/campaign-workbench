@@ -1,4 +1,4 @@
-import { markdownSummary } from './markdown-status';
+import { markdownIssue, markdownStatus, markdownSummary } from './markdown-status';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -66,6 +66,7 @@ export class UnifiedLibraryState {
   readonly mode = signal<'document' | 'card'>('document');
   readonly error = signal('');
   readonly notice = signal('');
+  readonly markdownAttention = signal(false);
   readonly loading = signal(false);
   readonly reading = signal(false);
   readonly adding = signal(false);
@@ -97,8 +98,10 @@ export class UnifiedLibraryState {
   private epoch = 0;
   private catalogueRequest = 0;
   private readerRequest = 0;
+  private markdownRequest = 0;
 
   detach() {
+    this.markdownRequest++;
     this.epoch++;
     this.readerRequest++;
     this.catalogueRequest++;
@@ -117,6 +120,8 @@ export class UnifiedLibraryState {
     this.error.set('');
     this.notice.set('');
     if (changed) {
+      this.markdownRequest++;
+      this.markdownAttention.set(false);
       this.readerRequest++;
       this.reading.set(false);
       this.entries.set([]);
@@ -382,29 +387,41 @@ export class UnifiedLibraryState {
     }
   }
   async markdownCatalogue() {
+    const campaign = this.campaign(), capture = this.capture();
     const catalogue = await firstValueFrom(
-      this.api.listLibraryCards(this.campaign(), ...allCriteria, 'body', false, json),
+      this.api.listLibraryCards(campaign, ...allCriteria, 'body', false, json),
     );
-    if ((catalogue.capture ?? null) !== this.capture()) throw new Error('The capture changed. Refresh Markdown again.');
+    if (campaign !== this.campaign() || capture !== this.capture() || (catalogue.capture ?? null) !== capture)
+      throw new Error('The capture changed. Refresh Markdown again.');
     return catalogue.entries ?? [];
+  }
+  async checkMarkdownAttention(refresh = false) {
+    const request = ++this.markdownRequest;
+    try {
+      const entries = await this.markdownCatalogue();
+      if (request !== this.markdownRequest) return;
+      this.markdownAttention.set(entries.some((entry) => markdownStatus(entry) || markdownIssue(entry)));
+      if (refresh) this.notice.set('Markdown refreshed. ' + markdownSummary(entries) + '.');
+    } catch (error) {
+      if (refresh && request === this.markdownRequest) this.fail(error);
+    }
   }
   async refresh() {
     if (this.sourceBusy()) return;
     const campaign = this.campaign();
+    const request = ++this.markdownRequest;
     this.sourceOperation.set('refresh');
     this.error.set('');
     this.notice.set('');
     try {
       await firstValueFrom(this.sourcesApi.refreshLibrary(campaign));
-      if (campaign !== this.campaign()) return;
+      if (request !== this.markdownRequest) return;
       this.stale.set(!!this.document());
       await this.reload();
-      if (campaign !== this.campaign() || this.error()) return;
-      const filtered = this.query() || Object.values(this.filters()).some(value => Array.isArray(value) ? value.length : value);
-      const entries = filtered ? await this.markdownCatalogue() : this.entries();
-      if (campaign === this.campaign()) this.notice.set('Markdown refreshed. ' + markdownSummary(entries) + '.');
+      if (request !== this.markdownRequest || this.error()) return;
+      await this.checkMarkdownAttention(true);
     } catch (error) {
-      if (campaign === this.campaign()) this.fail(error);
+      if (request === this.markdownRequest) this.fail(error);
     } finally {
       this.sourceOperation.set(null);
     }

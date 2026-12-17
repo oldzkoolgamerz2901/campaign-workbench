@@ -1,8 +1,4 @@
-import {
-  SharingGestures,
-  SharingDropTarget,
-  SharingDrag,
-} from '../src/app/sharing/sharing-gestures';
+import { SharingGestures } from '../src/app/sharing/sharing-gestures';
 import {
   Component,
   OnDestroy,
@@ -138,7 +134,7 @@ function readSaved(): Saved {
 @Component({
   selector: 'player-root',
   providers: [SharingGestures],
-  imports: [MatButtonModule, SharedCardTray, SharingDropTarget],
+  imports: [MatButtonModule, SharedCardTray],
   template: ` <header class="player-header">
       <h1>{{ screen() === 'group' ? 'Group Cards' : 'My Cards' }}</h1>
       <div class="player-info">
@@ -166,9 +162,6 @@ function readSaved(): Saved {
       <button
         matButton
         type="button"
-        [sharingTarget]="{ kind: 'claim' }"
-        [accepts]="acceptClaim"
-        (dropped)="claimDrop($event.source.id)"
         (click)="navigate(screen() === 'group' ? 'mine' : 'group')"
       >
         {{ screen() === 'group' ? 'My Cards' : 'Group Cards' }}
@@ -195,6 +188,7 @@ function readSaved(): Saved {
             [artwork]="artwork"
             [detailsImage]="detailsImage"
             [actions]="cardActions"
+            [commandError]="message() === 'Connected' ? '' : message()"
             [disabled]="state() !== 'connected' || commandBusy()"
             (command)="cardCommand($event)"
             [identity]="identity()!.campaign + '/' + identity()!.player + '/' + screen()"
@@ -347,30 +341,26 @@ export class PlayerApp implements OnDestroy {
   private readonly json = { httpHeaderAccept: 'application/json' as const, transferCache: false };
   private readonly api = inject(PlayerAccessControllerService);
   readonly gestures = inject(SharingGestures);
-  readonly acceptClaim = (source: SharingDrag) =>
-    this.screen() === 'group' &&
-    this.state() === 'connected' &&
-    !this.commandBusy() &&
-    source.kind === 'card' &&
-    source.collection === 'group' &&
-    source.mode === 'INVENTORY';
-  private readonly collectionTray = viewChild(SharedCardTray);
-  claimDrop(id: string) {
-    const card = this.group().find((c) => c.id === id);
-    if (card) this.collectionTray()?.invoke(card, 'Claim');
-  }
   private readonly transport = inject(PlayerCardTransport);
   readonly commandBusy = signal(false);
   readonly removeCard = signal<SharedCardData | null>(null);
   private readonly removeDialog = viewChild<ElementRef<HTMLDialogElement>>('removeDialog');
-  readonly cardActions = (card: SharedCardData) =>
-    card.mode === 'INVENTORY' ? [this.screen() === 'group' ? 'Claim' : 'Remove'] : [];
+  private readonly returnableCardIds = signal<ReadonlySet<string>>(new Set());
+  readonly cardActions = (card: SharedCardData) => {
+    if (card.mode !== 'INVENTORY') return [];
+    if (this.screen() === 'group') return ['Claim'];
+    return this.returnableCardIds().has(card.id) ? ['Return to Group', 'Remove'] : ['Remove'];
+  };
   async cardCommand(event: { card: SharedCardData; action: string }) {
     if (this.state() !== 'connected' || this.commandBusy()) return;
     if (event.action === 'Remove') {
       this.removeCard.set(event.card);
       this.removeDialog()?.nativeElement.showModal();
-    } else await this.runCommand(event.card, 'claim');
+    } else if (event.action === 'Claim') {
+      await this.runCommand(event.card, 'claim');
+    } else if (event.action === 'Return to Group') {
+      await this.runCommand(event.card, 'return');
+    }
   }
   async confirmRemove() {
     const card = this.removeCard();
@@ -378,7 +368,7 @@ export class PlayerApp implements OnDestroy {
     await this.runCommand(card, 'remove');
     this.removeDialog()?.nativeElement.close();
   }
-  private async runCommand(card: SharedCardData, action: 'claim' | 'remove') {
+  private async runCommand(card: SharedCardData, action: 'claim' | 'remove' | 'return') {
     if (!this.credential) return;
     const epoch = this.epoch;
     this.commandBusy.set(true);
@@ -387,28 +377,23 @@ export class PlayerApp implements OnDestroy {
     this.refreshing = false;
     clearTimeout(this.timer);
     try {
-      const call =
-        action === 'claim'
-          ? this.transport.api.claimPlayerCard(
-              card.id,
-              `Bearer ${this.credential}`,
-              'body',
-              false,
-              this.json,
-            )
-          : this.transport.api.removePlayerCard(
-              card.id,
-              `Bearer ${this.credential}`,
-              'body',
-              false,
-              this.json,
-            );
+      const api = this.transport.api;
+      const authorization = `Bearer ${this.credential}`;
+      const call = {
+        claim: api.claimPlayerCard.bind(api),
+        remove: api.removePlayerCard.bind(api),
+        return: api.returnPlayerCardToGroup.bind(api),
+      }[action](card.id, authorization, 'body', false, this.json);
       await firstValueFrom(call.pipe(timeout(8000)));
       if (epoch !== this.epoch) return;
       await this.refresh(true);
       if (this.state() === 'connected')
         this.message.set(
-          action === 'claim' ? 'Card claimed. Find it in My Cards.' : 'Card removed.',
+          {
+            claim: 'Card claimed. Find it in My Cards.',
+            remove: 'Card removed.',
+            return: 'Card returned to Group.',
+          }[action],
         );
     } catch (error) {
       if (epoch !== this.epoch) return;
@@ -488,6 +473,7 @@ export class PlayerApp implements OnDestroy {
     this.myPiles.set([]);
     this.group.set([]);
     this.mine.set([]);
+    this.returnableCardIds.set(new Set());
     this.arrivals.set({ group: false, mine: false });
     this.loaded = false;
     this.transport.clear();
@@ -678,6 +664,7 @@ export class PlayerApp implements OnDestroy {
       this.identity.set(data.identity);
       this.groupPiles.set(data.group.piles);
       this.myPiles.set(data.mine.piles);
+      this.returnableCardIds.set(new Set(data.returnableCardIds));
       this.acceptCards(data.group.cards, data.mine.cards);
       this.transport.stale = false;
       this.state.set('connected');

@@ -69,18 +69,6 @@ test('independent Write tabs, failed-save protection and full Library research r
     const tabs = page.getByRole('navigation', { name: 'Editing tabs' });
     await tabs.getByRole('button', { name: 'Card', exact: true }).click();
     await page.getByLabel('Card summary', { exact: true }).fill('Keep my authoring context.');
-    await page.getByRole('button', { name: 'Full document', exact: true }).click();
-    await expect(tabs.getByRole('button', { name: 'Card', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Library', exact: true })
-      .click();
-    const references = page.getByRole('region', { name: 'Library references' });
-    await references.getByLabel('Search Library references', { exact: true }).fill('Reference NPC');
-    await references.getByRole('button', { name: 'Reference NPC · npc', exact: true }).click();
     const pattern = `**${f.base}/drafts/${draft.id}`;
     await page.route(pattern, (route) =>
       route.request().method() === 'PUT'
@@ -93,38 +81,28 @@ test('independent Write tabs, failed-save protection and full Library research r
     );
     await page.getByLabel('Title', { exact: true }).fill('Saved before research');
     await expect(page.getByLabel('Card save status')).toHaveText('Save failed');
-    await references.getByRole('button', { name: 'Open full document', exact: false }).click();
+    page.once('dialog', (dialog) => dialog.dismiss());
+    await page
+      .getByRole('navigation', { name: 'Workspace mode' })
+      .getByRole('button', { name: 'Library', exact: true })
+      .click();
     await expect(page).toHaveURL(/\/writing\?/);
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saved before research');
     await page.unroute(pattern);
     await page.getByRole('button', { name: 'Retry save', exact: true }).click();
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await references.getByRole('button', { name: 'Open full document', exact: false }).click();
-    await expect(page).toHaveURL(/\/library\?/);
-    await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
-      'Original Reference NPC text.',
-    );
-    await page.getByRole('button', { name: 'Return to Write', exact: true }).click();
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saved before research');
-    await expect(tabs.getByRole('button', { name: 'Card', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Supporting panel modes' })
-        .getByRole('button', { name: 'Library', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await expect(references.getByLabel('Search Library references', { exact: true })).toHaveValue(
-      'Reference NPC',
-    );
     await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Preview', exact: true })
+      .getByRole('navigation', { name: 'Workspace mode' })
+      .getByRole('button', { name: 'Library', exact: true })
       .click();
-    await expect(page.getByRole('button', { name: 'Full document', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    const reader = page.getByRole('article', { name: 'Selected Library document' });
+    await page.getByRole('button', { name: /Reference NPC.*npc/ }).click();
+    await expect(reader).toContainText('Reference NPC');
+    await page.goto(`/writing?campaign=${f.campaign.id}&session=${f.session.id}&draft=${draft.id}`);
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saved before research');
+    await tabs.getByRole('button', { name: 'Card', exact: true }).click();
+    await expect(page.getByLabel('Card summary', { exact: true })).toHaveValue(
+      'Keep my authoring context.',
     );
     for (const width of [1280, 1440, 390]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
@@ -147,7 +125,7 @@ test('Scene planning shares prepared targets, preserves notes scope and leaves r
     await page.goto(f.url);
     const source = page.getByRole('article', { name: 'Prepared source', exact: true });
     const outline = page.getByLabel('Session outline');
-    await expect(source.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute(
+    await expect(source.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -242,7 +220,9 @@ test('automatic refresh preserves identities/runtime and linked removal confirms
     await outline.getByRole('button', { name: 'Reference NPC', exact: true }).click();
     await expect(source.getByText('Update available', { exact: true })).toHaveCount(0);
     const workspace = await (await request.get(`${f.endpoint}/workspace`)).json();
-    await expect(source.getByRole('button', { name: 'Use latest version', exact: true })).toHaveCount(0);
+    await expect(
+      source.getByRole('button', { name: 'Use latest version', exact: true }),
+    ).toHaveCount(0);
     await expect(source).toContainText('Explicitly updated text.');
     let saved = await (await request.get(f.endpoint)).json();
     expect(saved.items.map((i: { id: string }) => i.id)).toEqual(f.ids);
@@ -267,7 +247,7 @@ test('automatic refresh preserves identities/runtime and linked removal confirms
       source.getByRole('button', { name: 'Unlink: Reference NPC', exact: true }),
     ).toBeVisible();
     await page.goto(f.url);
-    await expect(source.getByRole('button', { name: 'Read', exact: true })).toHaveAttribute(
+    await expect(source.getByRole('button', { name: 'Document', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -313,10 +293,7 @@ test('contextual Prepare Library adds a whole card and type changes require no r
     );
     await request.post(`${f.base}/sources/refresh`);
     await page.goto(f.url);
-    await page
-      .getByLabel('Session outline')
-      .getByRole('button', { name: 'Add cards from Library', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Add material', exact: true }).click();
     const library = page.getByRole('region', { name: 'Session Library', exact: true });
     await library.getByRole('button', { name: 'Extra Library card · item', exact: true }).click();
     await library
@@ -348,105 +325,6 @@ test('contextual Prepare Library adds a whole card and type changes require no r
     ).toHaveCount(0);
     await expect(source).not.toContainText('changed card type');
     await expect(source).toContainText('Original Reference NPC text.');
-  } finally {
-    await rm(f.root, { recursive: true, force: true });
-  }
-});
-
-test('a delayed Writing save cannot open an older reference after the user selects another', async ({
-  page,
-  request,
-}) => {
-  const f = await fixture(request);
-  try {
-    const draft = await (
-      await request.post(`${f.base}/drafts`, { data: { type: 'npc', template: false } })
-    ).json();
-    await page.goto(`/writing?campaign=${f.campaign.id}&draft=${draft.id}`);
-    await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Library', exact: true })
-      .click();
-    const references = page.getByRole('region', { name: 'Library references' });
-    await references.getByRole('button', { name: 'Reference NPC · npc', exact: true }).click();
-    let release!: () => void;
-    let dispatched = false;
-    const gate = new Promise<void>((resolve) => (release = resolve));
-    await page.route(`**${f.base}/drafts/${draft.id}`, async (route) => {
-      if (route.request().method() === 'PUT') {
-        dispatched = true;
-        await gate;
-      }
-      await route.continue();
-    });
-    await page.getByLabel('Title', { exact: true }).fill('A delayed save');
-    await references.getByRole('button', { name: 'Open full document', exact: false }).click();
-    await expect.poll(() => dispatched).toBe(true);
-    await references.getByRole('button', { name: 'Reference Relic · item', exact: true }).click();
-    release();
-    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await expect(page).toHaveURL(/\/writing\?/);
-    await references.getByRole('button', { name: 'Open full document', exact: false }).click();
-    await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
-      'Original Reference Relic text.',
-    );
-  } finally {
-    await rm(f.root, { recursive: true, force: true });
-  }
-});
-
-test('native Back restores a locally selected Draft and changed references require explicit reload', async ({
-  page,
-  request,
-}) => {
-  const f = await fixture(request);
-  try {
-    const draft = await (
-      await request.post(`${f.base}/drafts`, { data: { type: 'npc', template: false } })
-    ).json();
-    await page.goto(`/writing?campaign=${f.campaign.id}`);
-    await page
-      .getByLabel('Writing library')
-      .getByRole('button', { name: /Untitled npc/ })
-      .click();
-    await page.getByLabel('Title', { exact: true }).fill('Research origin');
-    await page
-      .getByRole('navigation', { name: 'Supporting panel modes' })
-      .getByRole('button', { name: 'Library', exact: true })
-      .click();
-    const refs = page.getByRole('region', { name: 'Library references' });
-    await refs.getByRole('button', { name: 'Reference NPC · npc', exact: true }).click();
-    await refs.getByRole('button', { name: 'Open full document', exact: false }).click();
-    await expect(page).toHaveURL(/\/library\?/);
-    await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
-      'Original Reference NPC text.',
-    );
-    await page.goBack();
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Research origin');
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Supporting panel modes' })
-        .getByRole('button', { name: 'Library', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    const referenceId = f.session.items[2].provenance.authored.draft;
-    const reference = await (await request.get(`${f.base}/drafts/${referenceId}`)).json();
-    await request.put(`${f.base}/drafts/${referenceId}`, {
-      data: {
-        revision: reference.revision,
-        fields: { ...reference.fields, body: '# Changed reference\nExplicit reload required.' },
-      },
-    });
-    await refs.getByRole('button', { name: 'Open full document', exact: false }).click();
-    await expect(page.getByRole('alert')).toContainText('reference changed');
-    await page.getByRole('button', { name: 'Reload selected document', exact: true }).click();
-    await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
-      'Explicit reload required.',
-    );
-    await page.getByRole('button', { name: 'Return to Write', exact: true }).click();
-    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Research origin');
-    expect((await (await request.get(`${f.base}/drafts/${draft.id}`)).json()).fields.title).toBe(
-      'Research origin',
-    );
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

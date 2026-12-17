@@ -17,7 +17,19 @@
   padding: 0.6rem 1rem;
   border-bottom: 1px solid var(--line);
 }
-.library-tools > button {
+.library-tools library-filters {
+  flex: 0 1 32rem;
+}
+.markdown-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-inline-start: auto;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 0.75rem;
+}
+.markdown-actions > button {
   height: 36px;
 }
 .feedback {
@@ -108,6 +120,32 @@ h2 {
   align-items: center;
   gap: 0.5rem;
 }
+.preparation-warning {
+  margin-block: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid #b69155;
+  border-inline-start-width: 4px;
+  border-radius: 0.35rem;
+  background: #352b1e;
+  color: #ffe4a9;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.preparation-warning p,
+.preparation-warning ul {
+  margin-block: 0.25rem;
+}
+.preparation-warning ul {
+  padding-inline-start: 1.25rem;
+}
+.document-notice {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.back-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 details {
   font-size: 0.85rem;
   margin: 0.7rem 0;
@@ -156,6 +194,13 @@ summary {
   .library-tools library-filters {
     flex-basis: 100%;
     width: 100%;
+    --library-query-basis: 120px;
+    --library-type-basis: 105px;
+  }
+  .markdown-actions {
+    margin-inline-start: 0;
+    border-inline-start: 0;
+    padding-inline-start: 0;
   }
 }
 .catalogue-row .markdown-change {

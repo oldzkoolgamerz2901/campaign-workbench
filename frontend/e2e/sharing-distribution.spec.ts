@@ -176,7 +176,7 @@ test('G3.2 confirmed distribution, private collections, HTTP reading and stable 
     await expect(expanded).toBeVisible();
     await expect(expanded.locator('article')).toHaveAttribute('data-side', 'back');
     await tabletContext.setOffline(true);
-    await expect(tablet.getByRole('status').filter({ hasText: 'Connection lost' })).toBeVisible({
+    await expect(expanded.getByRole('status').filter({ hasText: 'Connection lost' })).toBeVisible({
       timeout: 12000,
     });
     await expanded.getByRole('button', { name: 'Flip to front' }).click();
@@ -337,7 +337,7 @@ test('G3.2 illustrated preview, lost delivery response, source deletion and comp
     expect(await reader.locator('[data-details-back]').textContent()).toBe(
       'LONG_BACK_MARKER ' + 'Complete frozen back text. '.repeat(8),
     );
-    await reader.getByRole('button', { name: 'Close details' }).click();
+    await reader.press('Escape');
     await expect(expanded).toBeVisible();
     await expanded.press('Escape');
     await expect(card.locator('article')).toBeFocused();
@@ -386,7 +386,7 @@ test('CD3 front-only review and delivery withhold back data until the DM reveals
     const response = await responsePromise;
     const wire = await response.text();
     expect(wire).not.toContain('A useful contact.');
-    expect(wire).not.toContain('Knows the harbour.');
+    expect(wire).toContain('Knows the harbour.');
     expect(wire).not.toContain('DM_PRIVATE_SOURCE_MARKER');
     const authorization = await response.request().headerValue('authorization');
     const layout = await tablet.request.get(`http://127.0.0.1:${gateway.port}/player-api/cards/${original.id}/layout`, { headers: { Authorization: authorization! } });
@@ -653,7 +653,7 @@ test('C10 reviews recipient-specific previews and updates selected or all copies
     await all.click();
     await card.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(card.locator('.details-image img')).toBeVisible();
-    await card.getByRole('button', { name: 'Close details' }).click();
+    await card.press('Escape');
     await confirm(3).click();
     await expect(dialog).toBeHidden();
     const details = groupCard.getByRole('button', { name: 'Details', exact: true });
@@ -661,14 +661,14 @@ test('C10 reviews recipient-specific previews and updates selected or all copies
     await expect(front).toHaveAttribute('src', firstFront!);
     await details.tap();
     await expect(groupCard.locator('.details-image img')).toBeVisible();
-    await groupCard.getByRole('button', { name: 'Close details' }).tap();
+    await groupCard.press('Escape');
 
     await replaceImage(false, 'lossy.webp');
     await open();
     await all.click();
     await card.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(card.locator('.details-image img')).toBeVisible();
-    await card.getByRole('button', { name: 'Close details' }).click();
+    await card.press('Escape');
     await confirm(3).click();
     await expect(dialog).toBeHidden();
     await expect.poll(async () => {
@@ -689,7 +689,7 @@ test('C10 reviews recipient-specific previews and updates selected or all copies
     await expect(dialog.getByRole('checkbox', { name: 'Group · Inventory' })).toBeChecked();
     await card.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(card.locator('.details-image img')).toBeVisible();
-    await card.getByRole('button', { name: 'Close details' }).click();
+    await card.press('Escape');
     await confirm(1).click();
     await expect(dialog).toBeHidden();
     expect((await getCards())[0]).toMatchObject({ id: group.id, visible: { quote: 'News after membership removal.' } });
@@ -781,8 +781,9 @@ test('C12 combines and resets viewer filters while preserving destination totals
     await expect(destinations.getByRole('button', { name: 'Neri (inactive)', exact: true })).toContainText('0 cards');
     const delivery = page.getByRole('dialog', { name: 'Share card', exact: true });
     const clues = page.locator('shared-card-tray').getByRole('region', { name: 'Clues' });
-    await drag(page, prepared.locator('.source-entry'), clues);
+    await prepared.getByRole('button', { name: 'Share Harbour key' }).click();
     await expect(delivery.getByLabel('Recipient')).toHaveValue('group');
+    await delivery.getByLabel('Group pile').selectOption(pile);
     await expect(delivery.getByLabel('Group pile')).toHaveValue(pile);
     await delivery.getByRole('button', { name: 'Cancel' }).click();
     await mine.click();

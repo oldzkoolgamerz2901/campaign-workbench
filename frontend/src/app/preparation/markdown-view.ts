@@ -7,7 +7,7 @@ import { RenderedMarkdown } from '../../api/generated';
   selector: 'prepared-markdown',
   imports: [ReaderPresentation, ReaderControls],
   template: `@if (readingTools()) {
-      <reader-controls [reader]="presentation" />
+      <reader-controls [reader]="presentation" [menuControls]="menuControls()" />
     }
     <div
       [readerPresentation]="identity()"
@@ -65,6 +65,7 @@ import { RenderedMarkdown } from '../../api/generated';
 export class MarkdownView {
   readonly content = input<RenderedMarkdown | null>(null);
   readonly readingTools = input(false);
+  readonly menuControls = input(false);
   readonly typed = input(false);
   readonly identity = input('');
   readonly presentation = viewChild(ReaderPresentation);

@@ -9,6 +9,7 @@ import {
   ElementRef,
   afterRenderEffect,
   afterNextRender,
+  HostListener,
   Injector,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -73,7 +74,6 @@ export class Tabletop {
       this.state.overviewLoading(),
   );
   readonly filtered = computed(() => !!this.query().trim() || !!this.group());
-  readonly dragging = signal(false);
   readonly usedOpen = signal(false);
   readonly openedPile = signal<Pile>('PILE_1');
   readonly pileViewGeneration = signal(0);
@@ -110,6 +110,10 @@ export class Tabletop {
   });
   private readonly sessionShelf = viewChild<ElementRef<HTMLElement>>('sessionShelf');
   constructor() {
+    afterRenderEffect(() => {
+      const id = this.expandedId();
+      if (id && !this.locationItems(this.openedPile()).includes(id)) this.expandedDialog()?.nativeElement.close();
+    });
     afterRenderEffect(() => {
       this.renaming();
       this.nameInput()?.nativeElement.focus();
@@ -161,9 +165,7 @@ export class Tabletop {
       }
     );
   }
-  otherPile(slot: Pile): Pile {
-    return slot === 'PILE_1' ? 'PILE_2' : 'PILE_1';
-  }
+
   renamePile(slot: Pile, event: Event) {
     this.renameOpener = event.currentTarget as HTMLElement;
     this.pileName.set(this.pile(slot).name ?? '');
@@ -202,56 +204,86 @@ export class Tabletop {
     if (pile.items.length > 1)
       void this.state.cover(slot, pile.items[(at + delta + pile.items.length) % pile.items.length]);
   }
-  move(id: string, location: Location, index?: number) {
-    if (!this.locked()) void this.state.move(id, location, index);
+  move(id: string, location: Location) {
+    if (!this.locked()) void this.state.move(id, location);
   }
-  shift(id: string, location: Location, delta: number) {
-    const w = this.state.current();
-    if (!w) return;
-    const ids = [
-      ...(location === 'PILE_1'
-        ? w.pile1.items
-        : location === 'PILE_2'
-          ? w.pile2.items
-          : location === 'USED'
-            ? w.used
-            : w.sessionCards),
-    ];
-    const at = ids.indexOf(id),
-      to = at + delta;
-    if (at < 0 || to < 0 || to >= ids.length || this.locked()) return;
-    [ids[at], ids[to]] = [ids[to], ids[at]];
-    return this.state.reorder(location, ids);
+  readonly placement = signal<{ id: string; title: string; source: Location } | null>(null);
+  readonly placementDestination = signal<Location>('SESSION_CARDS');
+  private placementOpener?: HTMLElement;
+  private dragCancelled = false;
+  private readonly placementDialog = viewChild<ElementRef<HTMLDialogElement>>('placementDialog');
+  private readonly expandedDialog = viewChild<ElementRef<HTMLDialogElement>>('expandedDialog');
+  readonly expandedId = signal('');
+  private expandedOpener?: HTMLElement;
+
+  private locationItems(location: Location): string[] {
+    const workspace = this.state.current();
+    if (!workspace) return [];
+    if (location === 'SESSION_CARDS') return workspace.sessionCards;
+    if (location === 'USED') return workspace.used;
+    return this.pile(location).items;
   }
-  async shiftInTray(event: Event, id: string, delta: number) {
-    const dialog = this.pileDialog()?.nativeElement;
-    const panel = (event.currentTarget as HTMLElement).closest<HTMLElement>('[popover]');
-    const trigger = dialog?.querySelector<HTMLButtonElement>(`[popovertarget="${panel?.id}"]`);
-    this.closeCardActions(event, true);
-    if (await this.shift(id, this.openedPile(), delta)) {
-      afterNextRender(
-        () => {
-          if (dialog?.open && trigger?.isConnected && !this.locked())
-            trigger.focus({ preventScroll: true });
-        },
-        { injector: this.injector },
-      );
-    }
+
+  locationTitle(location: Location) {
+    if (location === 'PILE_1' || location === 'PILE_2') return this.pileTitle(location);
+    return this.locations.find((entry) => entry.id === location)?.title;
   }
-  drop(event: CdkDragDrop<any>, destination: Location, precise = false) {
-    // CDK emits a dropped event for touchcancel as well as a deliberate release.
-    if (event.event.type === 'touchcancel' || !event.isPointerOverContainer || this.locked())
+
+  openOverlayPlacement(item: PreparedItemData, source: Location, actionId: string, expanded: boolean, event: Event) {
+    const dialog = expanded ? this.expandedDialog() : this.pileDialog();
+    const opener = dialog?.nativeElement.querySelector<HTMLButtonElement>(`[popovertarget="${actionId}"]`);
+    if (opener) this.openPlacement(item, source, opener, event);
+  }
+
+  openPlacement(item: PreparedItemData, source: Location | 'SCENE', opener: HTMLElement, event?: Event) {
+    if (source === 'SCENE' || this.locked()) return;
+    if (event) this.closeCardActions(event);
+    this.placementOpener = opener;
+    opener.focus({ preventScroll: true });
+    this.placement.set({ id: item.id, title: item.title, source });
+    this.placementDestination.set(this.locations.find((entry) => entry.id !== source)!.id);
+    afterNextRender(() => this.placementDialog()?.nativeElement.showModal(), { injector: this.injector });
+  }
+
+  savePlacement() {
+    const edit = this.placement();
+    const destination = this.placementDestination();
+    if (!edit || destination === edit.source || this.locked() || !this.locationItems(edit.source).includes(edit.id))
       return;
+    this.move(edit.id, destination);
+    this.placementDialog()?.nativeElement.close();
+  }
+
+  placementClosed() {
+    this.placementOpener?.focus({ preventScroll: true });
+    this.placementOpener = undefined;
+    this.placement.set(null);
+  }
+
+  beginDrag() {
+    this.dragCancelled = false;
+  }
+
+  @HostListener('document:keydown.escape')
+  cancelDrag() {
+    this.dragCancelled = true;
+  }
+
+  drop(event: CdkDragDrop<unknown>, destination: Location) {
     if (
-      this.filtered() &&
-      (destination === 'SESSION_CARDS' ||
-        destination === 'USED' ||
-        ['SESSION_CARDS', 'USED'].includes(event.previousContainer.data))
-    )
-      return;
-    const item = event.item.data as string;
-    if (item === this.state.current()?.activeSceneItemId) return;
-    this.move(item, destination, precise ? event.currentIndex : undefined);
+      this.dragCancelled ||
+      event.event.type === 'touchcancel' ||
+      !event.isPointerOverContainer ||
+      event.previousContainer !== event.container ||
+      event.previousIndex === event.currentIndex ||
+      this.locked() ||
+      (this.filtered() && (destination === 'SESSION_CARDS' || destination === 'USED'))
+    ) return;
+    const ids = [...this.locationItems(destination)];
+    const [item] = ids.splice(event.previousIndex, 1);
+    if (!item || item !== event.item.data) return;
+    ids.splice(event.currentIndex, 0, item);
+    void this.state.reorder(destination, ids);
   }
   showPile(slot: Pile, event: Event) {
     this.pileOpener = event.currentTarget as HTMLElement;
@@ -262,9 +294,39 @@ export class Tabletop {
   closePile() {
     const dialog = this.pileDialog()?.nativeElement;
     if (!dialog?.open) return;
+    this.expandedDialog()?.nativeElement.close();
     dialog.close();
     this.pileOpener?.focus();
   }
+  expand(id: string) {
+    this.expandedOpener = this.pileDialog()?.nativeElement.querySelector<HTMLElement>(
+      `[data-item-id="${id}"] playing-card article`,
+    ) ?? undefined;
+    this.expandedId.set(id);
+    afterNextRender(() => {
+      const dialog = this.expandedDialog()?.nativeElement;
+      if (this.pileDialog()?.nativeElement.open && dialog && !dialog.open) dialog.showModal();
+    }, { injector: this.injector });
+  }
+
+  dismissExpanded(event: MouseEvent) {
+    if (event.target !== event.currentTarget) return;
+    const dialog = this.expandedDialog()?.nativeElement;
+    if (!dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  }
+
+  expandedClosed() {
+    if (this.expandedDialog()?.nativeElement.open) return;
+    if (this.pileDialog()?.nativeElement.open) {
+      const target = this.expandedOpener?.isConnected ? this.expandedOpener : this.pileClose()?.nativeElement;
+      target?.focus({ preventScroll: true });
+    }
+    this.expandedOpener = undefined;
+  }
+
   read(id: string) {
     this.closePile();
     this.openDocument.emit(id);

@@ -28,7 +28,7 @@
       <div class="cards-workspace">
         <prepared-card-browser class="panel"
           [campaign]="campaign()" [session]="session()" [items]="items()" [busy]="busy()"
-          [dragDisabled]="busy() || lifecycleBusy() || !access()"
+          [reviewDisabled]="busy() || lifecycleBusy() || !access()"
           [artwork]="artwork" [recipientName]="copyRecipientName"
           (share)="share($event)" (reviewCopies)="reviewOutdatedCopies($event)"
         />
@@ -42,9 +42,6 @@
                   [attr.aria-pressed]="collection() === destination.id"
                   [attr.aria-label]="destination.name"
                   [attr.aria-describedby]="'collection-total-' + destination.id"
-                  [sharingTarget]="{ kind: 'collection', collection: destination.id }"
-                  [accepts]="acceptDestination(destination.id)"
-                  (dropped)="gestureDrop($event)"
                   (click)="chooseCollection(destination.id)"
                 >
                   {{ destination.name }}
@@ -60,19 +57,8 @@
               }
             </nav>
           </div>
-          @if (gestures.active(); as source) {
-            <p role="status">
-              {{
-                source.kind === 'source'
-                  ? 'Share a new copy: drop on a destination, then review and confirm.'
-                  : 'Move within Group, transfer Inventory to another collection, or drop on Remove and confirm.'
-              }}
-            </p>
-          }
           <shared-card-tray
             [collection]="collection()"
-            [destinations]="dropDestinations()"
-            (externalDrop)="gestureDrop($event)"
             [cards]="sharedCards()"
             [piles]="sharedPiles()"
             [organizer]="collection() === 'group'"
@@ -81,6 +67,7 @@
             [detailsImage]="sharedDetailsImage"
             [identity]="campaign() + collection()"
             [actions]="cardActions"
+            [commandError]="lifecycleError()"
             [disabled]="lifecycleBusy() || !access()"
             (command)="openCardCommand($event)"
           />

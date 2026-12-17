@@ -204,7 +204,8 @@ for (const destination of ['session', 'campaign', 'cancel'] as const) {
         if (destination === 'campaign') {
           await page.getByLabel('Campaign', { exact: true }).selectOption(otherCampaign.id);
         } else {
-          await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+          if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+            await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
           await page.getByRole('button', { name: 'Reload destination', exact: true }).click();
         }
       };
@@ -247,7 +248,8 @@ for (const destination of ['session', 'campaign', 'cancel'] as const) {
         ),
       );
       if (destination === 'campaign') {
-        await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
+        if (!(await page.getByRole('region', { name: 'Campaign sessions' }).isVisible()))
+          await page.getByRole('button', { name: 'Sessions / New session', exact: true }).click();
         await page.getByRole('button', { name: 'Reload destination', exact: true }).click();
       }
       await expect(

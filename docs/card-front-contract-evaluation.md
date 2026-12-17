@@ -4,6 +4,16 @@ Status: CF1 and CF2 implementation with developer checks; formal verification is
 
 ## Entry baseline
 
+### W1 refinement — 2026-12-17
+
+Approved WRITE-01–11 supersede title/quote-only fronts and complete-front fallback in Details. Sources CFP-R1.1 now includes bounded summary after title/quote; summary overflow is not a fit failure. `CardLayoutTest`'s WRITE-09 case asserts short, multiline, unbroken and combining-character summaries, unchanged title/quote lines and fit, and preserved input. Its deterministic geometry and font-failure cases remain applicable.
+
+Sharing SCP-R2.2 includes summary in the front-only projection. `SharingDistributionIntegrationTest`'s front-only lifecycle case asserts summary in rendered layout, return-to-Group response and restart reads while its safe-wire assertions still exclude hidden back/tags/stats. `SessionLibraryIntegrationTest`'s SCP-R6 copy-update assertions preserve hidden-information checks while allowing summary. Existing Gateway tests retain HTTP authorization/projection coverage.
+
+PlayingCard CFP-R2.3 and CFP-R3.1/3.3 now use back-only Details and outside-pointer/Escape dismissal. `playing-card.spec.ts` asserts summary input before back reveal, omitted quote/summary/tags in Details, inside versus outside pointer sequences and focus restoration. `structured-stats.spec.ts` exercises touch outside dismissal and Escape inside player zoom, proving that the parent stays open. `write-simplification.spec.ts` covers immediate preview, field ownership, responsive placement, truncation, session admission, full summary save/reload/export and export-history access. `sharing-drag.ts`'s expansion helper and the narrow Play expansion journey assert absence of duplicate zoom titles. `details-image.spec.ts` retains uncropped image/read/recovery coverage.
+
+Removed feature-specific race tests for the deleted Write reference-panel navigation; save/departure guards remain covered by `writing.spec.ts`, and supported Library navigation/session/recovery flows remain in `uw5.spec.ts` and `unified-workflow.spec.ts`. These mappings describe actual assertions; developer results and formal assessment are recorded separately in the implementation plan and verification record. Physical tablets and Safari require separate evidence.
+
 Before CF1 edits, inspection identified an existing Save Draft contract and tests for revisions, working limits, restart durability and guarded edits. `AuthoringCodecTest`, `CardBackIntegrationTest`, `WritingRecoveryIntegrationTest`, `AuthoredPreparationIntegrationTest` and `SharingDistributionIntegrationTest` cover adjacent back-text paths. None of those assertions established quote preservation because no authored quote field existed. This is an observed code/test baseline, not an independently executed control experiment.
 
 ## Contracts and assertion trace

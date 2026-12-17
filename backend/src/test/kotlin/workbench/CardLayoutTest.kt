@@ -27,23 +27,42 @@ class CardLayoutTest : StringSpec({
         overflow.lines.last().text shouldBe "…"
         overflow.lines.filter { it.field in setOf("title", "type") }.map { it.text } shouldBe listOf("Untitled card", "Untyped")
     }
-    "CFP-R1.1 CD2 fronts contain only title and quote and ignore non-rendered fields and back length" {
+    "CFP-R1.1 CD2 fronts retain title quote and bounded summary independently of back length" {
         val base = CardLayoutInput("Harbour keeper", "npc", "Remembers every visitor.", listOf("harbour", "watchful"))
         engine.layout(base).front.fits shouldBe true
         engine.layout(base.copy(title = "A long title ".repeat(25))).front.fits shouldBe false
-        engine.layout(base.copy(summary = "A long summary ".repeat(4000), tags = List(129) { "long-tag-$it" }, type = "npc".repeat(10000), backText = "x".repeat(65536))).front shouldBe engine.layout(base).front
+        engine.layout(base.copy(tags = List(129) { "long-tag-$it" }, type = "npc".repeat(10000), backText = "x".repeat(65536))).front shouldBe engine.layout(base).front
         val quoted = engine.layout(base.copy(quote = "Every visitor has a story.")).front
         quoted.fits shouldBe true
         quoted.lines.filter { it.field == "quote" }.joinToString("") { it.text } shouldBe "Every visitor has a story."
         quoted.boxes.any { it.role == "quote-area" } shouldBe true
-        quoted.lines.all { it.field in setOf("title", "quote") } shouldBe true
-        quoted.boxes.none { it.role == "summary-area" } shouldBe true
+        quoted.lines.all { it.field in setOf("title", "quote", "summary") } shouldBe true
+        quoted.lines.any { it.field == "summary" } shouldBe true
         engine.layout(base.copy(quote = "Long quote ".repeat(80))).front.issues.single().field shouldBe "quote"
         engine.layout(base.copy(quote = "Unsupported 🐉")).front.issues.single().code shouldBe "unsupported-character"
-        val empty = engine.layout(base).front
+        val empty = engine.layout(base.copy(summary = "")).front
         empty.boxes.none { it.role == "quote-area" || it.role == "summary-area" } shouldBe true
         val last = (1..20).last { engine.layout(base.copy(quote = List(it) { "Line" }.joinToString("\n"))).front.fits }
         engine.layout(base.copy(quote = List(last + 1) { "Line" }.joinToString("\n"))).front.fits shouldBe false
+    }
+    "WRITE-09 summary truncates without warnings or changing title and quote fit" {
+        val base = CardLayoutInput(title = "Keeper", quote = "A short quote")
+        val strict = engine.layout(base).front
+        for (summary in listOf("Short summary", "Line\n".repeat(200), "W".repeat(16000), "Words ".repeat(3000), "e\u0301".repeat(1000))) {
+            val input = base.copy(summary = summary)
+            val front = engine.layout(input).front
+            front.fits shouldBe true
+            front.overflow shouldBe false
+            front.issues.isEmpty() shouldBe true
+            front.lines.filter { it.field != "summary" } shouldBe strict.lines
+            input.summary shouldBe summary
+            front.lines.filter { it.field == "summary" }.size.let { it in 1..8 } shouldBe true
+            if (summary.length > 100) front.lines.last().text.endsWith("…") shouldBe true
+        }
+        val fullQuote = (1..20).last { engine.layout(base.copy(quote = List(it) { "Line" }.joinToString("\n"))).front.fits }
+        val crowded = base.copy(quote = List(fullQuote) { "Line" }.joinToString("\n"))
+        engine.layout(crowded.copy(summary = "Long ".repeat(1000))).front.fits shouldBe true
+        engine.layout(base.copy(title = "Title ".repeat(200), summary = "Short")).front.fits shouldBe false
     }
     "line breaks spaces graphemes and unbroken text retain all authored characters" {
         for (text in listOf("first\n\nlast\n", "  spaces  remain  ", "e\u0301 ".repeat(50), "W".repeat(240), "Mira — café; Привет")) {

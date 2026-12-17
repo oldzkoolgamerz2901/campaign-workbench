@@ -1,10 +1,4 @@
-import {
-  SharingGestures,
-  SharingDropTarget,
-  SharingDrag,
-  SharingDrop,
-  SharingDestination,
-} from './sharing-gestures';
+import { SharingGestures } from './sharing-gestures';
 import {
   Component,
   OnDestroy,
@@ -54,7 +48,6 @@ import {
   selector: 'share-workspace',
   providers: [SharingGestures],
   imports: [
-    SharingDropTarget,
     FormsModule,
     WorkbenchHeader,
     PreparedCardBrowser,
@@ -74,34 +67,6 @@ export class ShareWorkspace implements OnDestroy {
     { id: 'group', name: 'Group' },
     ...this.players().map((player) => ({ id: player.id, name: this.copyRecipientName(player.id) })),
   ]);
-  readonly dropDestinations = computed<SharingDestination[]>(() => [
-    ...this.collectionDestinations(),
-    ...(this.collection() !== 'group'
-      ? this.groupPiles().map((p) => ({ id: 'group', name: 'Group · ' + p.name, pile: p.id }))
-      : []),
-  ]);
-  acceptDestination(id: string) {
-    return (source: SharingDrag) =>
-      !this.busy() &&
-      !this.lifecycleBusy() &&
-      !!this.access() &&
-      (source.kind === 'source' || (source.mode === 'INVENTORY' && source.collection !== id));
-  }
-  async gestureDrop(event: SharingDrop) {
-    if (this.busy() || this.lifecycleBusy() || !this.access()) return;
-    const { source, target } = event,
-      destination = target.collection || 'group';
-    if (source.kind === 'source') {
-      const item = this.items().find((i) => i.id === source.id);
-      if (item) await this.share(item, destination, target.pile || '');
-    } else {
-      const card = this.sharedCards().find((c) => c.id === source.id);
-      if (!card || card.mode !== 'INVENTORY' || source.collection === destination) return;
-      this.transferDestination.set(destination);
-      this.transferPile.set(target.pile || '');
-      await this.transferCard(card, destination, target.pile || undefined);
-    }
-  }
   private readonly collectionTray = viewChild(SharedCardTray);
   private async transferCard(card: SharedCardData, destination: string, pile?: string) {
     this.collectionTray()?.rememberCommand(card.id);

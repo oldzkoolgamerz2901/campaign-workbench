@@ -34,14 +34,26 @@ input {
   font-size: 0.8rem;
   padding: 0.5rem;
 }
-.actions {
+.filters {
   display: flex;
   flex-wrap: wrap;
-  margin-top: 0.4rem;
+  align-items: end;
+  gap: 0.5rem;
 }
-.actions button {
-  font-size: 0.72rem;
-  padding: 0 0.5rem;
+.filters label {
+  flex: 1 1 110px;
+  min-width: 0;
+  font-size: 0.75rem;
+}
+.filters label:last-child {
+  flex-basis: 80px;
+}
+.filters input,
+.filters select {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0.4rem;
 }
 header p,
 .empty {

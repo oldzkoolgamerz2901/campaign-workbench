@@ -16,15 +16,17 @@ export function displaySession(session: SessionData, live: CurrentSession): Sess
       return { ...item, contentWarning: 'Library card unavailable. Showing retained content.' };
     if (member?.state === 'RETAINED') {
       const classification = item.capturedSource?.classification;
-      const incomplete = classification?.issues?.some((issue) => issue.code === 'session.incomplete');
-      const independent = !item.provenance.section && !member.candidate;
+      const incomplete = classification?.issues?.some(
+        (issue) => issue.code === 'session.incomplete',
+      );
+      const independent = !item.provenance.section || !!member.candidate;
       return {
         ...item,
         candidate: member.candidate ?? undefined,
         contentWarning: incomplete
-          ? 'Incomplete saved card. Showing independent content.'
+          ? "Incomplete saved card. This session uses a saved copy. Library edits won't update it."
           : independent
-            ? 'Independent copy. No verified Library link.'
+            ? "This session uses a saved copy. Library edits won't update it."
             : undefined,
       };
     }

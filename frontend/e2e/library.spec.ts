@@ -23,6 +23,9 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
   page.on('request', (request) => {
     if (request.url().includes('example.invalid')) remote.push(request.url());
   });
+  const management = page.getByRole('dialog', { name: 'Campaign management' });
+  const openRegistration = management.getByRole('button', { name: 'Register a campaign', exact: true });
+  const closeManagement = management.getByRole('button', { name: 'Close campaign management' });
   const register = async () => {
     const captured = page.waitForResponse(
       (response) =>
@@ -30,8 +33,9 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
         new URL(response.url()).pathname.endsWith('/sources/refresh') &&
         response.ok(),
     );
-    await page.getByRole('button', { name: 'Register campaign', exact: true }).click();
+    await management.getByRole('button', { name: 'Register', exact: true }).click();
     await captured;
+    await expect(openRegistration).toBeVisible();
   };
   const manageCampaign = async () => {
     await page.getByRole('button', { name: 'Manage campaign', exact: true }).click();
@@ -47,14 +51,25 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
     const initial = await (await campaignsLoaded).json();
     if (initial.selected)
       await expect(page.getByLabel('Campaign', { exact: true })).toHaveValue(initial.selected);
-    else await expect(page.getByLabel('Display name')).toBeVisible();
-    if (!(await page.getByText('Register a campaign', { exact: true }).isVisible()))
-      await manageCampaign();
-    if (!(await page.getByLabel('Display name').isVisible()))
-      await page.getByText('Register a campaign', { exact: true }).click();
-    await page.getByLabel('Display name').fill(name);
-    await page.getByLabel('Folder path').fill(first);
+    if (initial.campaigns.length) await manageCampaign();
+    await expect(management).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await openRegistration.click();
+    await expect(management.getByLabel('Display name')).toBeFocused();
+    await management.getByRole('button', { name: 'Cancel' }).click();
+    await expect(openRegistration).toBeFocused();
+    await openRegistration.click();
+    await management.getByLabel('Display name').fill(name);
+    const invalidDirectory = join(first, 'missing');
+    await management.getByLabel('Folder path').fill(invalidDirectory);
+    await management.getByRole('button', { name: 'Register', exact: true }).click();
+    await expect(management.getByRole('alert')).toBeVisible();
+    await expect(management.getByLabel('Display name')).toHaveValue(name);
+    await expect(management.getByLabel('Folder path')).toHaveValue(invalidDirectory);
+    await management.getByLabel('Folder path').fill(first);
     await register();
+    await expect(management.getByRole('heading', { name })).toBeVisible();
+    await closeManagement.click();
     await expect(page.getByLabel('Campaign', { exact: true }).locator('option:checked')).toHaveText(
       name,
     );
@@ -63,7 +78,6 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
     await expect(
       page.getByRole('button', { name: new RegExp('^' + 'source.md'.replaceAll('.', '[.]')) }),
     ).toBeVisible();
-    await page.getByRole('button', { name: 'Close campaign management', exact: true }).click();
     await expect(
       page.getByRole('button', { name: new RegExp('^' + 'AGENTS.md'.replaceAll('.', '[.]')) }),
     ).toHaveCount(0);
@@ -98,26 +112,44 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
       .getByRole('button', { name: new RegExp('^' + 'source.md'.replaceAll('.', '[.]')) })
       .click();
     await expect(page.locator('.document-reader')).toContainText('First needle');
-    await manageCampaign();
     await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
-
-    await page.getByRole('button', { name: 'Close campaign management', exact: true }).click();
     await page
       .getByRole('button', { name: new RegExp('^' + 'source.md'.replaceAll('.', '[.]')) })
       .click();
     await expect(page.locator('.document-reader')).toContainText('New passage');
     await manageCampaign();
-    await page.getByRole('button', { name: 'Source rules', exact: true }).click();
-    await page.getByLabel('Exclude patterns').fill('**/AGENTS.md\nsource.md');
-    await page.getByRole('button', { name: 'Save source rules' }).click();
-
-    await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
-    await page.getByRole('button', { name: 'Close rules' }).click();
-    if (!(await page.getByLabel('Display name').isVisible()))
-      await page.getByText('Register a campaign', { exact: true }).click();
-    await page.getByLabel('Display name').fill(name + ' Other');
-    await page.getByLabel('Folder path').fill(second);
-    await register();
+    await management.getByRole('button', { name: 'Source rules', exact: true }).click();
+    const includes = management.getByLabel('Include patterns');
+    const originalIncludes = await includes.inputValue();
+    await includes.fill('');
+    await management.getByLabel('Exclude patterns').fill('**/AGENTS.md\nsource.md');
+    const saveRules = management.getByRole('button', { name: 'Save source rules' });
+    await saveRules.click();
+    await expect(management.getByRole('alert')).toBeVisible();
+    await expect(management.getByLabel('Exclude patterns')).toHaveValue('**/AGENTS.md\nsource.md');
+    await includes.fill(originalIncludes);
+    await saveRules.click();
+    await expect(management.getByRole('status')).toContainText('Source rules saved');
+    await management.getByRole('button', { name: 'Back' }).click();
+    await openRegistration.click();
+    await management.getByLabel('Display name').fill(name + ' Other');
+    await management.getByLabel('Folder path').fill(second);
+    let registrationRequests = 0;
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/campaigns')
+        registrationRequests++;
+    });
+    await page.route('**/sources/refresh', (route) =>
+      route.fulfill({ status: 422, json: { detail: 'Folder temporarily unavailable.' } }),
+    );
+    await management.getByRole('button', { name: 'Register', exact: true }).click();
+    await expect(management.getByRole('alert')).toHaveText('Campaign registered. Folder temporarily unavailable.');
+    await page.unroute('**/sources/refresh');
+    await management.getByRole('button', { name: 'Retry selection and refresh' }).click();
+    await expect(openRegistration).toBeVisible();
+    await expect(management.getByRole('heading', { name: name + ' Other' })).toBeVisible();
+    await closeManagement.click();
+    expect(registrationRequests).toBe(1);
     await expect(page.getByLabel('Campaign', { exact: true }).locator('option:checked')).toHaveText(
       name + ' Other',
     );
@@ -133,7 +165,6 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
         name: new RegExp('^' + 'nested/next page.md'.replaceAll('.', '[.]')),
       }),
     ).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close campaign management', exact: true }).click();
     const selector = page.getByLabel('Campaign', { exact: true });
     await page.reload();
     await expect(
@@ -149,6 +180,22 @@ test('register, browse, search, refresh, configure and reopen isolated campaigns
       }),
     ).toBeVisible();
     expect(await readFile(join(first, 'source.md'), 'utf8')).toBe('# Updated\nNew passage');
+
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await page.getByRole('button', { name: 'More writing actions' }).click();
+    await page.getByRole('menuitem', { name: 'Manage campaign' }).click();
+    await openRegistration.click();
+    await expect(management).toBeVisible();
+    await management.getByRole('button', { name: 'Cancel' }).click();
+    await closeManagement.click();
+
+    await page.getByRole('button', { name: 'Prepare', exact: true }).click();
+    await page.getByRole('button', { name: 'More session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Manage campaign' }).click();
+    await openRegistration.click();
+    await expect(management).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(management).toBeHidden();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

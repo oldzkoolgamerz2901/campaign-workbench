@@ -44,7 +44,8 @@ data class SharedCollection(@field:Schema(requiredMode = Schema.RequiredMode.REQ
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val piles: List<SharedPile> = emptyList())
 data class PlayerCollections(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val identity: PlayerIdentity,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val group: SharedCollection,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val mine: SharedCollection)
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val mine: SharedCollection,
+    val returnableCardIds: Set<UUID> = emptySet())
 
 interface PlayerCards {
     fun collections(campaign: UUID, credential: String?): Either<Failure, PlayerCollections>
@@ -57,6 +58,7 @@ interface PlayerCards {
 data class TransferSharedCard(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?, val pile: UUID? = null)
 interface PlayerCardCommands {
     fun claim(campaign: UUID, credential: String?, card: UUID): Either<Failure, SharedCardData>
+    fun returnToGroup(campaign: UUID, credential: String?, card: UUID): Either<Failure, SharedCardData>
     fun remove(campaign: UUID, credential: String?, card: UUID): Either<Failure, SharedCardData>
 }
 

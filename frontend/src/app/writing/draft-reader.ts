@@ -7,7 +7,7 @@ import { ReaderControls } from '../shared/reader/reader-controls';
   selector: 'draft-reader',
   imports: [ReaderPresentation, ReaderControls],
   template: `
-    <reader-controls [reader]="reader" />
+    <reader-controls [reader]="reader" [menuControls]="menuControls()" />
     <div
       [readerPresentation]="preview()"
       [content]="preview()"
@@ -54,6 +54,7 @@ import { ReaderControls } from '../shared/reader/reader-controls';
 })
 export class DraftReader {
   readonly preview = input<AuthoredPreview | null>(null);
+  readonly menuControls = input(false);
   readonly checkedLinks = input<CheckedLink[]>([]);
   readonly followTarget = output<CheckedLink>();
   readonly presentation = viewChild(ReaderPresentation);

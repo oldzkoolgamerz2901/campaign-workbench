@@ -116,7 +116,16 @@ class CardLibraryService(
         Identities(captured.capture, rows)
     }
 
-    private data class Assessment(val layout: CardLayout, val issues: List<String>, val ready: Boolean)
+    private data class Assessment(val layout: CardLayout, val issues: List<String>, val preparationIssues: List<String>) {
+        val ready get() = preparationIssues.isEmpty()
+    }
+
+    private fun preparationIssues(issues: List<String>, metadata: CardMetadata?, layout: CardLayout) = buildList {
+        addAll(issues)
+        if (metadata == null) add("Valid card metadata is required for preparation.")
+        else if (metadata.purpose != "session") add("The card purpose must be Session to add it to a session.")
+        if (!layout.front.fits) add("The card front exceeds the layout limits.")
+    }
 
     private fun assess(draft: Draft, document: EncodedAuthoring, conflicts: List<String>): Assessment {
         val classification = document.preview.classification
@@ -130,7 +139,7 @@ class CardLibraryService(
         val metadata = classification.metadata
         val input = metadata?.layoutInput() ?: with(draft) { CardLayoutInput(title, type, summary, tags, backText, quote) }
         val layout = layouts.layout(input.copy(stats = draft.stats?.layoutStats()))
-        return Assessment(layout, issues, issues.isEmpty() && metadata?.purpose == "session" && layout.front.fits)
+        return Assessment(layout, issues, preparationIssues(issues, metadata, layout))
     }
 
     private fun snapshot(campaign: UUID): Either<Failure, Snapshot> = either {
@@ -169,11 +178,19 @@ class CardLibraryService(
             val assessment = d?.let { assess(it, encoded!!, issues) }
             val layout = assessment?.layout ?: layouts.layout(metadata?.layoutInput() ?: CardLayoutInput(title, "", "", emptyList()))
             val fitIssues = layout.front.issues + layout.back.issues
-            val ready = assessment?.ready ?: (layout.front.fits && issues.isEmpty() && metadata?.purpose == "session" &&
-                classification.issues.none { it.severity == "error" } && material.singleOrNull()?.let { source ->
-                    source.raw.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024 && exportPathErrors(source.path).isEmpty() && authoring.decode(source.raw).errors.isEmpty()
-                } == true)
-            View(LibraryEntry(k, logical, d?.id, d?.revision, title, classification, d?.image, sourceStates, issues, ready, fitIssues, d?.detailsImage, d?.stats), material, d,
+            val blockers = assessment?.preparationIssues ?: preparationIssues(
+                (issues + classification.issues.filter { it.severity == "error" }.map { it.message }).distinct(),
+                metadata,
+                layout,
+            ).ifEmpty {
+                val source = material.singleOrNull()
+                when {
+                    source == null -> listOf("Preparation requires one unambiguous captured source.")
+                    source.raw.toByteArray(Charsets.UTF_8).size > 2 * 1024 * 1024 -> listOf("Markdown exceeds 2 MiB.")
+                    else -> exportPathErrors(source.path).ifEmpty { authoring.decode(source.raw).errors }
+                }
+            }
+            View(LibraryEntry(k, logical, d?.id, d?.revision, title, classification, d?.image, sourceStates, issues, blockers.isEmpty(), fitIssues, d?.detailsImage, d?.stats, blockers), material, d,
                 encoded?.let { DraftPreview(it.preview, exportPathErrors(d.path), capture = captured.capture, layout = layout) })
         }.sortedWith(compareBy({ it.entry.title.lowercase(java.util.Locale.ROOT) }, { it.entry.key }))
         Snapshot(captured.capture, views)
@@ -201,9 +218,10 @@ class CardLibraryService(
             val d = row.draft ?: return@mapNotNull null
             if (d.card !in cards) return@mapNotNull null
             val document = documents.getValue(d.id)
-            val (layout, issues, ready) = assess(d, document, row.conflicts)
+            val assessment = assess(d, document, row.conflicts)
+            val (layout, issues) = assessment
             d.card to CurrentCard(d.card, d.id, d.revision, draftData(d).fields, d.image, d.detailsImage,
-                ready, issues, layout.front.issues + layout.back.issues, document.preview.anchors,
+                assessment.ready, issues, layout.front.issues + layout.back.issues, document.preview.anchors,
                 resolver.resolve(d.path, document.markdown, d.id))
         }.toMap()
         CurrentCards(catalogue.capture, resolved)

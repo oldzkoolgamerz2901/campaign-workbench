@@ -13,7 +13,8 @@
       headerActions
       matButton
       aria-label="More session actions"
-      workbenchActionMenu [matMenuTriggerFor]="workspaceActions"
+      workbenchActionMenu
+      [matMenuTriggerFor]="workspaceActions"
     >
       ⋯
     </button>
@@ -22,16 +23,18 @@
     <button mat-menu-item (click)="managementOpen.set(true); sessionsOpen.set(false)">
       Manage campaign
     </button>
-    <button mat-menu-item (click)="sessionsOpen.set(true); managementOpen.set(false)">
-      Sessions / New session
-    </button>
-    <button
-      mat-menu-item
-      [disabled]="!state.current()"
-      (click)="sessionDetailsOpen.set(!sessionDetailsOpen())"
-    >
-      Session details
-    </button>
+    @if (reading()) {
+      <button mat-menu-item (click)="sessionsOpen.set(true); managementOpen.set(false)">
+        Sessions / New session
+      </button>
+      <button
+        mat-menu-item
+        [disabled]="!state.current()"
+        (click)="sessionDetailsOpen.set(!sessionDetailsOpen())"
+      >
+        Session details
+      </button>
+    }
     <button
       mat-menu-item
       [disabled]="!state.current() || !campaignReady() || busy()"
@@ -90,16 +93,18 @@
         Add material
       </button>
     }
-    <button
-      matButton
-      [attr.aria-label]="
-        (notesOpen() ? 'Hide' : 'Show') + (reading() ? ' Notes / Document panel' : ' notes')
-      "
-      [attr.aria-expanded]="notesOpen()"
-      (click)="notesOpen.set(!notesOpen())"
-    >
-      Notes
-    </button>
+    @if (reading()) {
+      <button
+        matButton
+        [attr.aria-label]="
+          (notesOpen() ? 'Hide' : 'Show') + (reading() ? ' Notes / Document panel' : ' notes')
+        "
+        [attr.aria-expanded]="notesOpen()"
+        (click)="notesOpen.set(!notesOpen())"
+      >
+        Notes
+      </button>
+    }
     <button matButton workbenchActionMenu [matMenuTriggerFor]="viewMenu">View ▾</button>
     <mat-menu #viewMenu="matMenu" [hasBackdrop]="false">
       @if (!reading()) {
@@ -111,10 +116,15 @@
         {{ contentsOpen() ? 'Hide' : 'Show' }} session contents
       </button>
 
+      @if (!reading()) {
+        <button mat-menu-item (click)="notesOpen.set(!notesOpen())">
+          {{ notesOpen() ? 'Hide' : 'Show' }} notes
+        </button>
+      }
       <button mat-menu-item (click)="sessionNotes()">Session notes</button>
     </mat-menu>
   </div>
-  @if (sessionDetailsOpen() && state.current(); as session) {
+  @if (reading() && sessionDetailsOpen() && state.current(); as session) {
     <section class="read-details" aria-label="Session details">
       <button matButton (click)="sessionDetailsOpen.set(false)" aria-label="Close session details">
         Close
@@ -123,9 +133,11 @@
       <p>{{ session.objective || 'No session objective.' }}</p>
     </section>
   }
-  <div class="campaign-panel" id="campaign-management" [hidden]="!managementOpen()">
-    <campaign-controls [ready]="campaignReady() && !busy()" (close)="managementOpen.set(false)" />
-  </div>
+  <campaign-controls
+    [opened]="managementOpen()"
+    [ready]="campaignReady() && !busy()"
+    (close)="managementOpen.set(false)"
+  />
   <section
     class="session-picker"
     id="session-picker"
@@ -179,32 +191,53 @@
           </div>
         }
       </div>
-      @if (library.selected()) {
-        <form (ngSubmit)="create()">
-          <h3>New session</h3>
-          <label
-            >New session title<input
-              name="title"
-              [(ngModel)]="title"
-              required
-              maxlength="200"
-              [disabled]="!campaignReady() || busy()" /></label
-          ><label
-            >New session objective<textarea
-              name="objective"
-              [(ngModel)]="objective"
-              rows="3"
-              [disabled]="!campaignReady() || busy()"
-            ></textarea></label
-          ><button
-            matButton="filled"
-            type="submit"
-            [disabled]="!campaignReady() || busy() || !title.trim()"
-          >
-            Create session
-          </button>
-        </form>
-      }
+      <div class="session-editor">
+        @if (state.current(); as session) {
+          <section aria-label="Edit current session">
+            <h3>Current session</h3>
+            <label
+              >Session title<input
+                [ngModel]="session.title"
+                (ngModelChange)="state.edit({ title: $event })"
+                maxlength="200"
+                [disabled]="!campaignReady() || busy() || state.loading()" /></label
+            ><label
+              >Session objective<textarea
+                rows="3"
+                [disabled]="!campaignReady() || busy() || state.loading()"
+                [ngModel]="session.objective"
+                (ngModelChange)="state.edit({ objective: $event })"
+              ></textarea>
+            </label>
+          </section>
+        }
+        @if (library.selected()) {
+          <form (ngSubmit)="create()">
+            <h3>New session</h3>
+            <label
+              >New session title<input
+                name="title"
+                [(ngModel)]="title"
+                required
+                maxlength="200"
+                [disabled]="!campaignReady() || busy()" /></label
+            ><label
+              >New session objective<textarea
+                name="objective"
+                [(ngModel)]="objective"
+                rows="3"
+                [disabled]="!campaignReady() || busy()"
+              ></textarea></label
+            ><button
+              matButton="filled"
+              type="submit"
+              [disabled]="!campaignReady() || busy() || !title.trim()"
+            >
+              Create session
+            </button>
+          </form>
+        }
+      </div>
     </div>
   </section>
   <div class="workspace-messages">
@@ -234,7 +267,9 @@
     @if (reading() && state.play.notice()) {
       <p role="status">{{ state.play.notice() }}</p>
     }
-    @if (state.contentError()) { <div role="status">{{ state.contentError() }}</div> }
+    @if (state.contentError()) {
+      <div role="status">{{ state.contentError() }}</div>
+    }
     @if (state.error()) {
       <div role="alert" class="error">{{ state.error() }}</div>
     }
@@ -313,8 +348,6 @@
       (selectItem)="selectPrepared($event)"
       (moveItem)="state.move($event.id, $event.delta)"
       (removeItem)="state.removeWithConfirmation($event)"
-      (addLibrary)="openPrepareLibrary()"
-      (sessionNotes)="sessionNotes()"
     />
     <div
       class="reading-support"
@@ -349,9 +382,12 @@
           @if (!reading()) {
             @if (prepared.candidate; as match) {
               <details>
-                <summary>Independent copy · Review Library match</summary>
+                <summary>Review Library link</summary>
                 <p>{{ match.title }} · {{ match.path }}</p>
-                <p>Linking follows saved edits. Deleting the Library card removes this item and its notes.</p>
+                <p>
+                  Linking follows saved Library edits. Deleting the Library card removes this item
+                  and its notes from this session.
+                </p>
                 <button matButton [disabled]="busy()" (click)="state.linkItem(prepared.id, match)">
                   Link to Library card
                 </button>
@@ -360,19 +396,28 @@
             @if (inspectedScene()) {
               <button matButton (click)="backToScene()">Back to scene</button>
             }
-            <nav aria-label="Prepared view">
+            <nav class="document-tabs" aria-label="Prepared presentation">
               <button
                 matButton
-                [attr.aria-pressed]="!planning()"
-                (click)="planning.set(false); cardOpen.set(false)"
+                [attr.aria-pressed]="presentation() === 'document'"
+                (click)="prepareMode.set('document')"
               >
-                Read
+                Document
               </button>
+              @if (prepared.capturedSource?.classification?.metadata) {
+                <button
+                  matButton
+                  [attr.aria-pressed]="presentation() === 'card'"
+                  (click)="prepareMode.set('card')"
+                >
+                  Card
+                </button>
+              }
               @if (isScene()) {
                 <button
                   matButton
-                  [attr.aria-pressed]="planning()"
-                  (click)="planning.set(true); cardOpen.set(false)"
+                  [attr.aria-pressed]="presentation() === 'planning'"
+                  (click)="prepareMode.set('planning')"
                 >
                   Scene planning
                 </button>
@@ -381,7 +426,7 @@
             <preparation-planning
               [session]="state.display()!"
               [item]="prepared"
-              [planning]="planning()"
+              [planning]="presentation() === 'planning'"
               [disabled]="busy()"
               (inspect)="inspectSceneCard($event)"
             />
@@ -396,94 +441,96 @@
           @if (!sourceHasTitle()) {
             <h3>{{ prepared.title }}</h3>
           }
-          @if (prepared.capturedSource?.classification?.metadata?.backText; as back) {
-            <details>
-              <summary>Card back text</summary>
-              <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ back }}</p>
+          @if (reading()) {
+            @if (prepared.capturedSource?.classification?.metadata?.backText; as back) {
+              <details>
+                <summary>Card back text</summary>
+                <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ back }}</p>
+              </details>
+            }
+            <details class="provenance">
+              <summary>{{ prepared.provenance.path }}</summary>
+              @if (prepared.workingDraft) {
+                <p>Current Library card · revision {{ prepared.workingRevision }}</p>
+              } @else {
+                @if (prepared.provenance.authored; as authored) {
+                  <p>Saved card {{ authored.card }} · revision {{ authored.revision }}</p>
+                  @if (authored.approval) {
+                    <p>Approved {{ authored.approvedAt }} · {{ authored.approval }}</p>
+                  } @else {
+                    <p>Saved Library snapshot</p>
+                  }
+                  @if (authored.original) {
+                    <details>
+                      <summary>Original source evidence · {{ authored.originalPath }}</summary>
+                      <p>
+                        Capture: {{ authored.originalCapture }} · SHA-256:
+                        {{ authored.originalHash }}
+                      </p>
+                      <pre>{{ authored.original }}</pre>
+                    </details>
+                  }
+                } @else {
+                  <p>Source capture: {{ prepared.provenance.capture }}</p>
+                }
+                <p>Section: {{ prepared.provenance.section ?? 'Whole document' }}</p>
+                <p>Content SHA-256: {{ prepared.provenance.contentHash }}</p>
+              }
+              @if (prepared.capturedSource?.classification; as classification) {
+                @if (classification.metadata; as metadata) {
+                  <p>
+                    {{ metadata.type }} · {{ metadata.purpose }} ·
+                    {{ metadata.tags?.join(' · ') }}
+                  </p>
+                  @if (metadata.summary; as summary) {
+                    <p>{{ summary }}</p>
+                  }
+                }
+                @for (issue of classification.issues ?? []; track $index) {
+                  <p>{{ issue.message }}</p>
+                }
+              }
             </details>
           }
-          <details class="provenance">
-            <summary>{{ prepared.provenance.path }}</summary>
-            @if (prepared.workingDraft) {
-              <p>Current Library card · revision {{ prepared.workingRevision }}</p>
-            } @else {
-              @if (prepared.provenance.authored; as authored) {
-                <p>Saved card {{ authored.card }} · revision {{ authored.revision }}</p>
-                @if (authored.approval) {
-                  <p>Approved {{ authored.approvedAt }} · {{ authored.approval }}</p>
-                } @else {
-                  <p>Saved Library snapshot</p>
-                }
-                @if (authored.original) {
-                  <details>
-                    <summary>Original source evidence · {{ authored.originalPath }}</summary>
-                    <p>
-                      Capture: {{ authored.originalCapture }} · SHA-256: {{ authored.originalHash }}
-                    </p>
-                    <pre>{{ authored.original }}</pre>
-                  </details>
-                }
-              } @else {
-                <p>Source capture: {{ prepared.provenance.capture }}</p>
-              }
-              <p>Section: {{ prepared.provenance.section ?? 'Whole document' }}</p>
-              <p>Content SHA-256: {{ prepared.provenance.contentHash }}</p>
-            }
-            @if (prepared.capturedSource?.classification; as classification) {
-              @if (classification.metadata; as metadata) {
-                <p>
-                  {{ metadata.type }} · {{ metadata.purpose }} ·
-                  {{ metadata.tags?.join(' · ') }}
-                </p>
-                @if (metadata.summary; as summary) {
-                  <p>{{ summary }}</p>
-                }
-              }
-              @for (issue of classification.issues ?? []; track $index) {
-                <p>{{ issue.message }}</p>
-              }
-            }
-          </details>
           @if (
-            !reading() && !planning() && prepared.capturedSource?.classification?.metadata;
+            !reading() &&
+              presentation() === 'card' &&
+              prepared.capturedSource?.classification?.metadata;
             as card
           ) {
-            <nav class="document-tabs" aria-label="Prepared presentation">
-              <button matButton [attr.aria-pressed]="cardOpen()" (click)="cardOpen.set(true)">
-                Card
-              </button>
-              <button matButton [attr.aria-pressed]="!cardOpen()" (click)="cardOpen.set(false)">
-                Document
-              </button>
-            </nav>
-            @if (cardOpen()) {
-              <playing-card
-                [artwork]="artwork.item(state.current()!.campaign, state.current()!.id, prepared)"
-      [detailsImage]="artwork.details(state.current()!.campaign, state.current()!.id, prepared)"
-                [title]="card.title ?? prepared.title"
-                [type]="card.type ?? ''"
-                [tags]="card.tags ?? []"
-                [summary]="card.summary ?? ''"
-                [quote]="card.quote ?? ''"
-                [backText]="card.backText ?? ''" [stats]="prepared.stats ?? null"
-                [visibilityKey]="state.current()!.id + ':' + prepared.id"
-                [context]="
-                  state.current()!.id + ':' + prepared.id + ':' + prepared.provenance.contentHash
-                "
-                (openDocument)="cardOpen.set(false)"
-              />
-            }
+            <playing-card
+              [artwork]="artwork.item(state.current()!.campaign, state.current()!.id, prepared)"
+              [detailsImage]="
+                artwork.details(state.current()!.campaign, state.current()!.id, prepared)
+              "
+              [title]="card.title ?? prepared.title"
+              [type]="card.type ?? ''"
+              [tags]="card.tags ?? []"
+              [summary]="card.summary ?? ''"
+              [quote]="card.quote ?? ''"
+              [backText]="card.backText ?? ''"
+              [stats]="prepared.stats ?? null"
+              [visibilityKey]="state.current()!.id + ':' + prepared.id"
+              [context]="
+                state.current()!.id + ':' + prepared.id + ':' + prepared.provenance.contentHash
+              "
+              (openDocument)="prepareMode.set('document')"
+            />
           }
           <prepared-markdown
             #sourceReader
-            [hidden]="!reading() && (cardOpen() || planning())"
+            [hidden]="!reading() && presentation() !== 'document'"
             [content]="source()"
             [readingTools]="true"
+            [menuControls]="!reading()"
             [typed]="!!prepared.capturedSource?.classification?.metadata"
             [identity]="prepared.id"
             (capturedTarget)="followCaptured($event)"
           />
-          @if (!planning() && prepared.capturedSource?.relationships?.length) {
+          @if (
+            (reading() || presentation() === 'document') &&
+            prepared.capturedSource?.relationships?.length
+          ) {
             <aside aria-label="Captured relationships">
               <h4>Captured relationships</h4>
               @for (
@@ -577,23 +624,6 @@
             </play-notes>
           } @else {
             <ng-container *ngTemplateOutlet="preparationNotes" />
-          }
-          @if (!reading()) {
-            <details class="session-details" [open]="!session.items.length">
-              <summary>Session details</summary>
-              <label
-                >Session title<input
-                  [ngModel]="session.title"
-                  (ngModelChange)="state.edit({ title: $event })"
-                  maxlength="200" /></label
-              ><label
-                >Session objective<textarea
-                  rows="3"
-                  [ngModel]="session.objective"
-                  (ngModelChange)="state.edit({ objective: $event })"
-                ></textarea>
-              </label>
-            </details>
           }
         }
       </article>

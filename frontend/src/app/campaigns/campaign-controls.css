@@ -1,6 +1,3 @@
-:host {
-  display: block;
-}
 header,
 .actions {
   display: flex;
@@ -14,6 +11,10 @@ h2 {
     serif;
   margin: 0;
 }
+h3 {
+  margin: 0.9rem 0 0;
+  font: 1.15rem Georgia, serif;
+}
 .directory {
   overflow-wrap: anywhere;
   color: var(--muted);
@@ -24,26 +25,45 @@ h2 {
   flex-wrap: wrap;
   margin: 1rem 0;
 }
-details {
-  border-top: 1px solid var(--line);
-  padding-top: 1rem;
+dialog {
+  box-sizing: border-box;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: #20372a;
+  color: var(--ink);
 }
-form {
+dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+dialog form {
+  margin: 0;
+  gap: 1rem;
+}
+dialog label {
   display: grid;
-  gap: 0.8rem;
-  margin-top: 1rem;
+  gap: 0.3rem;
 }
-form button {
-  justify-self: start;
+dialog input,
+dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
 }
-.rules {
-  border-top: 1px solid var(--line);
-  padding-top: 1rem;
+dialog footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
+.form-error {
+  margin: 0;
+  color: #ffb4a5;
+}
+form { display: grid; }
 p {
   font-size: 0.8rem;
   line-height: 1.6;
-}
-textarea {
-  width: 100%;
 }

@@ -172,42 +172,40 @@ button.danger,
   --prepared-thumbnail-height: 36px;
 }
 
-/* Sharing drag destinations stay readable in both DM and player applications. */
-.sharing-drop-eligible {
-  outline: 2px dashed var(--accent) !important;
-  outline-offset: -2px;
+.sharing-insert-before,
+.sharing-insert-after {
+  position: relative;
 }
-.sharing-drop-hover {
-  outline: 4px solid var(--accent) !important;
-  background: var(--panel);
+.sharing-insert-before::before,
+.sharing-insert-after::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  inset-block: 0;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
-.drop-destinations,
+.sharing-insert-before::before {
+  inset-inline-start: 0;
+}
+.sharing-insert-after::after {
+  inset-inline-end: 0;
+}
 .collection-destinations {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
 }
-.drop-destinations {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  background: var(--panel);
-  padding: 0.6rem;
-  max-height: 35dvh;
-  overflow: auto;
-}
-.drop-target {
-  padding: 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow-wrap: anywhere;
-  max-width: 100%;
-}
-.sharing-drag-source {
+.sharing-drag-source:not(.cdk-drag-disabled) {
   cursor: grab;
 }
+.sharing-drag-source.cdk-drag-preview,
+.sharing-drag-source.cdk-drag-preview * {
+  pointer-events: none !important;
+}
 .sharing-drag-source.cdk-drag-preview {
-  pointer-events: none;
   opacity: 0.95;
   z-index: 1000 !important;
   max-width: 243px;
@@ -244,17 +242,4 @@ button.danger,
     0 12px 32px #0008;
   filter: brightness(1.12);
   cursor: grabbing;
-}
-/* Hold feedback must not insert content above the stationary source. */
-.drop-destinations {
-  position: fixed;
-  top: auto;
-  bottom: 1rem;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(720px, calc(100vw - 3rem));
-  box-sizing: border-box;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  box-shadow: 0 6px 24px #0008;
 }

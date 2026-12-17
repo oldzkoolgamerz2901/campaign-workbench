@@ -805,7 +805,7 @@ class SessionLibraryIntegrationTest : StringSpec({
 
         fun withhold(value: Any) {
             val wire = context!!.getBean(ObjectMapper::class.java).writeValueAsString(value)
-            listOf("PRIVATE_BACK", "PRIVATE_SUMMARY", "PRIVATE_TAG", "statsRevealed", "PRIVATE_STATS").forEach {
+            listOf("PRIVATE_BACK", "PRIVATE_TAG", "statsRevealed", "PRIVATE_STATS").forEach {
                 wire.contains(it) shouldBe false
             }
         }

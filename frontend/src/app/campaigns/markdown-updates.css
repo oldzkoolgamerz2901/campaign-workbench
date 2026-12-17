@@ -38,3 +38,14 @@ input[type='checkbox'] {
     overflow: visible;
   }
 }
+.needs-review {
+  border-color: var(--accent);
+}
+.review-indicator {
+  margin-inline-start: 0.35rem;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.35rem;
+  background: var(--accent);
+  color: #192d22;
+  font: 600 0.7rem system-ui;
+}

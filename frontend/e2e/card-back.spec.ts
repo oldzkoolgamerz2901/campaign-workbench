@@ -37,16 +37,17 @@ test('authors a separate back, reports physical fit and refreshes linked and rec
       })
     ).json();
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
+    await page
+      .getByRole('navigation', { name: 'Editing tabs' })
+      .getByRole('button', { name: 'Card', exact: true })
+      .click();
     const back = page.getByLabel('Card back text', { exact: true });
     await expect(back).toBeVisible();
     await back.fill('Long back line\n'.repeat(30));
     await expect(back).toHaveValue('Long back line\n'.repeat(30));
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await expect(back).toHaveValue('Long back line\n'.repeat(30));
-    await page.getByText('Check physical card fit', { exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Physical card fit' })).toContainText(
-      'Back text continues in Details',
-    );
+    await expect(page.getByText('Check physical card fit', { exact: true })).toHaveCount(0);
     let entry = (
       await (await request.get(`/api/campaigns/${campaign.id}/cards`)).json()
     ).entries.find((e: any) => e.draft === draft.id);
@@ -65,7 +66,9 @@ test('authors a separate back, reports physical fit and refreshes linked and rec
     );
     expect(blocked.ok(), await blocked.text()).toBe(true);
     const longFrozen = (await blocked.json()).session;
-    expect(longFrozen.items[0].capturedSource.classification.metadata.backText).toBe('Long back line\n'.repeat(30));
+    expect(longFrozen.items[0].capturedSource.classification.metadata.backText).toBe(
+      'Long back line\n'.repeat(30),
+    );
     const fullCard = page.locator('writing-workspace playing-card');
     await fullCard.getByRole('button', { name: 'Flip to back' }).click();
     await expect(fullCard.locator('svg [data-field="continuation"]')).toHaveText('…');
@@ -75,18 +78,19 @@ test('authors a separate back, reports physical fit and refreshes linked and rec
     await page.keyboard.press('Escape');
     await expect(fullCard.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
     // Use a second session to check that both memberships follow the same card.
-    session = await (await request.post(`/api/campaigns/${campaign.id}/sessions`, {
-      data: { title: 'Short back test', objective: '' },
-    })).json();
+    session = await (
+      await request.post(`/api/campaigns/${campaign.id}/sessions`, {
+        data: { title: 'Short back test', objective: '' },
+      })
+    ).json();
     const text = 'Motivation\nProtect the harbour.\n\n<script>literal text</script>';
     await back.fill(text);
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    const fit = page.getByRole('region', { name: 'Physical card fit' });
-    await expect(fit).toContainText('Both sides fit on the card.');
-    await fit.getByRole('button', { name: 'Back layout', exact: true }).click();
-    await expect(fit.getByRole('img', { name: 'Back text layout' })).toBeVisible();
-    await expect(fit.locator('script')).toHaveCount(0);
-    await expect(fit.locator('text').last()).toHaveText('<script>literal text</script>');
+    await expect(fullCard.getByRole('button', { name: 'Flip to front' })).toBeVisible();
+    await expect(
+      fullCard.locator('card-layout-renderer:not(.staged) svg [data-field="backText"]').last(),
+    ).toHaveText('<script>literal text</script>');
+    await expect(fullCard.locator('script')).toHaveCount(0);
     for (const width of [1280, 1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
       await page.screenshot({ path: info.outputPath(`back-fit-${width}.png`), fullPage: true });
@@ -117,8 +121,12 @@ test('authors a separate back, reports physical fit and refreshes linked and rec
         .items[0].capturedSource.classification.metadata.backText,
     ).toBe('Changed working back.');
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&view=prepare`);
-    await page.getByText('Card back text', { exact: true }).click();
-    await expect(page.locator('.source-page')).toContainText('Changed working back.');
+    await page.locator('.source-page').getByRole('button', { name: 'Card', exact: true }).click();
+    await page
+      .locator('.source-page playing-card')
+      .getByRole('button', { name: 'Flip to back', exact: true })
+      .click();
+    await expect(page.locator('.source-page playing-card')).toContainText('Changed working back.');
     // A standalone Writing recovery needs no live campaign material to retain the new field.
     const backup = await request.get(`/api/writing-recovery/campaigns/${campaign.id}/archive`);
     expect(backup.ok(), await backup.text()).toBe(true);

@@ -1,4 +1,4 @@
-import { drag } from './sharing-drag';
+import { cardAction, claimCard, expandedCard } from './sharing-drag';
 import { test, expect, APIRequestContext } from '@playwright/test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -123,11 +123,7 @@ test('G3.3 claim, terminal removal and withdrawal during reading', async ({
     const tablet = await tabletContext.newPage();
     await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(1);
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByRole('button', { name: /My Cards/ }),
-    );
+    await claimCard(tablet, tablet.locator('.tray [data-shared-card]'));
     await expect(tablet.getByRole('heading', { name: 'Group Cards', exact: true })).toBeVisible();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(0);
     await expect(tablet.getByLabel('Shared cards', { exact: true })).toBeFocused();
@@ -136,22 +132,14 @@ test('G3.3 claim, terminal removal and withdrawal during reading', async ({
     await expect(playerTotal).toContainText('1 card');
     await tablet.getByRole('button', { name: /My Cards/ }).click();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(1);
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByText('Remove · confirm', { exact: true }),
-    );
+    await cardAction(tablet, tablet.locator('.tray [data-shared-card]'), 'Remove');
     let confirmation = tablet.getByRole('dialog', { name: 'Remove inventory' });
     await expect(confirmation).toContainText("Permanently remove Harbour guide from My Cards");
     await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(
       (await (await request.get(`${prefix}/collection?recipient=${player.id}`)).json()).cards[0].id,
     ).toBe(inventory.id);
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByText('Remove · confirm', { exact: true }),
-    );
+    await cardAction(tablet, tablet.locator('.tray [data-shared-card]'), 'Remove');
     await confirmation.getByRole('button', { name: 'Confirm removal' }).click();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(0);
     await expect(tablet.getByLabel('Shared cards', { exact: true })).toBeFocused();
@@ -179,7 +167,7 @@ test('G3.3 claim, terminal removal and withdrawal during reading', async ({
     await expect(groupTotal).toHaveAttribute('aria-pressed', 'true');
     const card = page.locator(`.tray [data-shared-card="${handout.id}"]`);
     await expect(card).toBeVisible();
-    const withdraw = () => drag(page, card, page.getByText('Withdraw · confirm', { exact: true }));
+    const withdraw = () => cardAction(page, card, 'Withdraw');
     await withdraw();
     const withdrawal = page.getByRole('dialog', { name: 'Withdraw card' });
     await expect(withdrawal).toContainText('Permanently withdraw Harbour guide from Group · Unsorted');
@@ -249,15 +237,10 @@ test('G3.3 interrupted command reconnects and competing claim refreshes without 
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(1);
     await tablet.screenshot({ path: info.outputPath('actions-390.png'), fullPage: true });
     await tablet.route('**/player-api/cards/*/claim', (route) => route.abort('connectionfailed'));
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByRole('button', { name: /My Cards/ }),
-    );
-    await expect(tablet.getByText(/Connection lost/)).toBeVisible();
-    await expect(tablet.locator('.tray .sharing-drag-source')).toHaveClass(/cdk-drag-disabled/);
-    await tablet.locator('shared-card-tray .entry article').click();
-    const expanded = tablet.getByRole('dialog', { name: 'Expanded card', exact: true });
+    await claimCard(tablet, tablet.locator('.tray [data-shared-card]'));
+    const expanded = await expandedCard(tablet, tablet.locator('.tray [data-shared-card]'));
+    await expect(expanded.getByText(/Connection lost/)).toBeVisible();
+    await expect(expanded.getByRole('button', { name: 'Claim to My Cards' })).toBeDisabled();
     await expanded.getByRole('button', { name: 'Flip to back' }).click();
     await expect(expanded.locator('article')).toHaveAttribute('data-side', 'back');
     await expanded.press('Escape');
@@ -280,11 +263,7 @@ test('G3.3 interrupted command reconnects and competing claim refreshes without 
       expect(won.ok()).toBe(true);
       await route.continue();
     });
-    await drag(
-      tablet,
-      tablet.locator('.tray [data-shared-card]'),
-      tablet.getByRole('button', { name: /My Cards/ }),
-    );
+    await claimCard(tablet, tablet.locator('.tray [data-shared-card]'));
     await expect(
       tablet.getByText('This card is no longer available for that action.', { exact: true }),
     ).toBeVisible();

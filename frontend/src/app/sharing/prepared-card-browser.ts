@@ -1,4 +1,3 @@
-import { CdkDropList } from '@angular/cdk/drag-drop';
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { Component, computed, input, linkedSignal, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -6,11 +5,10 @@ import { MatButtonModule } from '@angular/material/button';
 import type { SharePickerCard } from '../../api/generated';
 import type { ArtworkSource } from '../shared/artwork/artwork-image';
 import { PlayingCard } from '../shared/playing-card/playing-card';
-import { SharingDragSource } from './sharing-gestures';
 
 @Component({
   selector: 'prepared-card-browser',
-  imports: [CdkDropList, CdkScrollable, FormsModule, MatButtonModule, PlayingCard, SharingDragSource],
+  imports: [CdkScrollable, FormsModule, MatButtonModule, PlayingCard],
   templateUrl: './prepared-card-browser.html',
   styleUrl: './prepared-card-browser.css',
 })
@@ -19,7 +17,7 @@ export class PreparedCardBrowser {
   readonly campaign = input('');
   readonly items = input.required<SharePickerCard[]>();
   readonly busy = input(false);
-  readonly dragDisabled = input(false);
+  readonly reviewDisabled = input(false);
   readonly artwork = input.required<(item: SharePickerCard, details?: boolean) => ArtworkSource | null>();
   readonly recipientName = input.required<(recipient: string | null) => string>();
   readonly share = output<SharePickerCard>();

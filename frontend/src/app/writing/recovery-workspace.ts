@@ -14,7 +14,7 @@ import { PlayingCard } from '../shared/playing-card/playing-card';
   imports: [FormsModule, DraftReader, PlayingCard],
   template: `
     <main>
-      <h2>Writing recovery</h2>
+      <h2>Writing backup and restore</h2>
       <p>
         Read-only recovered work. Restoring creates a separate workspace without attaching campaign
         folders.

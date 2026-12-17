@@ -44,6 +44,9 @@ card-layout-renderer {
   position: absolute;
   inset: 0;
 }
+card-layout-renderer.staged {
+  opacity: 0;
+}
 .card-controls {
   position: absolute;
   bottom: calc(100% + 4px);
@@ -168,12 +171,7 @@ button {
 .fallback p {
   margin: 0;
 }
-.fallback button {
-  border: 1px solid #a49d80;
-  border-radius: 0.4rem;
-  padding: 2cqi;
-  background: #e9dfc5;
-}
+
 .flipping .card-face {
   animation: card-flip 230ms ease-in-out;
 }

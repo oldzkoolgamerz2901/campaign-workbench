@@ -217,6 +217,7 @@ export class MarkdownReviewDialog {
             ? 'Card updated from Markdown.'
             : 'Saved card kept. Markdown file unchanged.',
         );
+        await this.library.checkMarkdownAttention();
       }
     } catch (error) {
       if (this.current(request, campaign, selection)) {

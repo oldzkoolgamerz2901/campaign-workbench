@@ -38,7 +38,15 @@ test('WSD-R5.1 WSD-R5.3 WSD-R7.1 writes grouped durable drafts with guarded save
       .getByRole('navigation', { name: 'Editing tabs' })
       .getByRole('button', { name: 'Document', exact: true })
       .click();
+    await page
+      .getByRole('navigation', { name: 'Editing tabs' })
+      .getByRole('button', { name: 'Card', exact: true })
+      .click();
     await page.getByLabel('Card quote', { exact: true }).fill('Keep the harbour safe.\nAlways.');
+    await page
+      .getByRole('navigation', { name: 'Editing tabs' })
+      .getByRole('button', { name: 'Document', exact: true })
+      .click();
     await page
       .getByLabel('Markdown body')
       .fill(
@@ -57,22 +65,12 @@ test('WSD-R5.1 WSD-R5.3 WSD-R7.1 writes grouped durable drafts with guarded save
       ),
       JSON.stringify(confirmed),
     ).toBeTruthy();
-    await page.getByRole('button', { name: 'Open full document' }).click();
-    await expect(page.locator('draft-reader')).toContainText('Protect the crew.');
+    await expect(page.getByRole('button', { name: 'Open full document' })).toHaveCount(0);
     expect(
       await page.evaluate(
         () => (window as unknown as { writingInjected?: boolean }).writingInjected,
       ),
     ).toBeUndefined();
-    await page
-      .locator('draft-reader')
-      .getByRole('link', { name: 'Motivation', exact: true })
-      .click();
-    await page
-      .locator('draft-reader')
-      .getByRole('link', { name: 'Unavailable', exact: true })
-      .click();
-    await expect(page.locator('draft-reader')).toContainText('Target unavailable');
     const beforeReload = await (await request.get(`/api/campaigns/${campaign.id}/drafts`)).json();
     expect(
       beforeReload.drafts.some(
@@ -113,8 +111,7 @@ test('WSD-R5.1 WSD-R5.3 WSD-R7.1 writes grouped durable drafts with guarded save
     await page.getByLabel('Markdown body').fill(longText);
     await sceneSave;
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await page.getByRole('button', { name: 'Open full document' }).click();
-    await expect(page.locator('draft-reader')).toContainText('A long scene remains available');
+    await expect(page.getByLabel('Markdown body')).toHaveValue(longText);
     await page
       .getByRole('navigation', { name: 'Editing tabs' })
       .getByRole('button', { name: 'Card', exact: true })
@@ -122,7 +119,6 @@ test('WSD-R5.1 WSD-R5.3 WSD-R7.1 writes grouped durable drafts with guarded save
     await page.getByLabel('Content type', { exact: true }).selectOption('location');
     await expect(page.getByLabel('Markdown body')).toHaveValue(longText);
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await page.getByRole('button', { name: 'Card preview', exact: true }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: info.outputPath('writing-card.png') });
     await page.getByLabel('Writing groups').selectOption('');
@@ -160,6 +156,10 @@ test('WSD-R5.1 WSD-R5.3 WSD-R7.1 writes grouped durable drafts with guarded save
     await page
       .getByRole('navigation', { name: 'Editing tabs' })
       .getByRole('button', { name: 'Document', exact: true })
+      .click();
+    await page
+      .getByRole('navigation', { name: 'Editing tabs' })
+      .getByRole('button', { name: 'Card', exact: true })
       .click();
     await page.getByLabel('Card quote', { exact: true }).fill('Keep my unsaved quote.');
     await expect(page.getByLabel('Card save status')).toHaveText('Save failed');
@@ -243,6 +243,10 @@ test('WSD-R5.2 WSD-R5.3 protects session edits on entry and conflicting draft ed
       .getByRole('navigation', { name: 'Editing tabs' })
       .getByRole('button', { name: 'Document', exact: true })
       .click();
+    await page
+      .getByRole('navigation', { name: 'Editing tabs' })
+      .getByRole('button', { name: 'Card', exact: true })
+      .click();
     await page.getByLabel('Card quote', { exact: true }).fill('My conflicting quote');
     await expect(page.getByLabel('Card save status')).toHaveText('Save failed');
     await expect(page.getByRole('alert')).toContainText('changed elsewhere');
@@ -308,14 +312,9 @@ test('exports retained source evidence without the retired source chooser', asyn
     expect(draft.fields.body).toBe(body);
     await page.getByLabel('Card summary', { exact: true }).fill('A revised captain');
     await expect(page.getByLabel('Card save status')).toHaveText('Saved');
-    await page.getByRole('button', { name: 'Open full document', exact: true }).click();
-    await page.locator('draft-reader').getByRole('link', { name: 'Harbour', exact: true }).click();
-    await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
-      'A safe harbour',
-    );
-    await expect(page.getByText('A safe harbour', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Return to Write', exact: true }).click();
-    await page.getByRole('button', { name: 'Export to campaign', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Open full document' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'More writing actions' }).click();
+    await page.getByRole('menuitem', { name: 'Export to campaign', exact: true }).click();
     await page.getByRole('button', { name: 'Inspect export', exact: true }).click();
     await expect(page.getByLabel('Markdown export')).toContainText('Unknown Workbench field');
     await page.getByLabel('I reviewed the warnings for this export.').check();

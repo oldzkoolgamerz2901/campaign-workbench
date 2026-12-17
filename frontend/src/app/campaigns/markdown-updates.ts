@@ -180,6 +180,7 @@ export class MarkdownUpdates {
       if (this.current()) {
         this.library.notice.set('');
         await this.library.reload();
+        if (this.current() && this.succeeded()) await this.library.checkMarkdownAttention();
       }
     } finally {
       this.busy.set(false);

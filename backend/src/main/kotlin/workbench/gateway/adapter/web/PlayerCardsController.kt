@@ -52,6 +52,12 @@ class PlayerCardsController(private val cards: PlayerCards, private val commands
     fun claim(request: HttpServletRequest,@RequestHeader(name="Authorization",required=false) auth: String?,@PathVariable card: UUID) =
         admitted(request) { commands.claim(it,credential(auth),card) }.response(noStore=true)
 
+    @Operation(operationId="returnPlayerCardToGroup")
+    @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardData::class))])
+    @PostMapping("/cards/{card}/return-to-group",consumes=["application/json"],produces=["application/json"])
+    fun returnToGroup(request: HttpServletRequest,@RequestHeader(name="Authorization",required=false) auth: String?,@PathVariable card: UUID) =
+        admitted(request) { commands.returnToGroup(it,credential(auth),card) }.response(noStore=true)
+
     @Operation(operationId="removePlayerCard")
     @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardData::class))])
     @PostMapping("/cards/{card}/remove",consumes=["application/json"],produces=["application/json"])

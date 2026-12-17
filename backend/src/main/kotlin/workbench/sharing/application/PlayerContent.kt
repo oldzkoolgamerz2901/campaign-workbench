@@ -6,7 +6,7 @@ import workbench.sharing.api.*
 internal fun SharedCardData.forPlayer(): SharedCardData = copy(
     statsRevealed = null,
     visible = when {
-        !backRevealed -> SharedCardContent(title = visible.title, type = visible.type, quote = visible.quote)
+        !backRevealed -> SharedCardContent(title = visible.title, type = visible.type, summary = visible.summary, quote = visible.quote)
         statsRevealed == true -> visible
         else -> visible.copy(stats = null)
     }

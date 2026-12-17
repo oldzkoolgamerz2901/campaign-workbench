@@ -22,6 +22,11 @@ class CardLifecycleService(private val campaigns: Campaigns, private val identit
         ensure(current.recipient==player.player && current.card.mode==SharingMode.INVENTORY) { conflict() }
         cards.transition(campaign,card,current.recipient,"DISCARDED","DISCARDED",clock.now()).forPlayer()
     } }
+    override fun returnToGroup(campaign: UUID, credential: String?, card: UUID) = tx.run { either {
+        val player = identity.identify(campaign, credential).bind()
+        ensure(card in cards.returnableCardIds(campaign, player.player)) { conflict() }
+        cards.transition(campaign, card, null, "ACTIVE", "RETURNED", clock.now()).forPlayer()
+    } }
     fun revealBack(campaign: UUID, card: UUID) = reveal(campaign, card) { state, _ -> state.revealBack() }
     fun revealStats(campaign: UUID, card: UUID) = reveal(campaign, card) { state, hasStats -> state.revealStats(hasStats) }
 

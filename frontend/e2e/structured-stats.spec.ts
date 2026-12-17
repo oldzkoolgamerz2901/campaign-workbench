@@ -57,7 +57,7 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     let details = page.getByRole('dialog', { name: 'Card details', exact: true });
     await expect(details).toContainText(fullText.trim());
     await expect(details).toContainText('At will: Light');
-    await details.getByRole('button', { name: 'Close details' }).press('Escape');
+    await details.press('Escape');
     await expect(details).toBeHidden();
     await expect(card.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
     let session = await (await request.post(`/api/campaigns/${campaign.id}/sessions`, { data: { title: 'Stats session', objective: '' } })).json();
@@ -121,7 +121,22 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     await expect(details).toContainText('Wisdom');
     await expect(details).not.toContainText('Private source');
     await tablet.screenshot({ path: info.outputPath('stats-touch-details.png'), fullPage: true });
-    await details.getByRole('button', { name: 'Close details', exact: true }).tap();
+    await details.press('Escape');
+    // Details is a nested modal; closing it must retain the player's zoom view.
+    await playerCard.locator('article').tap();
+    const playerZoom = tablet.getByRole('dialog', { name: 'Expanded card', exact: true });
+    await expect(playerZoom.locator('.expanded-title')).toHaveCount(0);
+    await playerZoom.getByRole('button', { name: 'Details', exact: true }).tap();
+    await expect(details).toBeVisible();
+    await tablet.touchscreen.tap(1, 1);
+    await expect(details).toBeHidden();
+    await expect(playerZoom).toBeVisible();
+    await expect(playerZoom.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
+    await playerZoom.getByRole('button', { name: 'Details', exact: true }).tap();
+    await tablet.keyboard.press('Escape');
+    await expect(details).toBeHidden();
+    await expect(playerZoom).toBeVisible();
+    await tablet.keyboard.press('Escape');
     // Explicitly clearing optional stats preserves the independently authored back text.
     const cleared = await request.put(`/api/campaigns/${campaign.id}/drafts/${draft.id}`, { data: { revision: draft.revision, fields: { ...draft.fields, stats: null } } });
     expect(cleared.ok(), await cleared.text()).toBe(true);

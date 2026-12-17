@@ -166,11 +166,13 @@ test('Library layout, independent scrolling, card geometry, diagnostics and stal
       reader.getByRole('heading', { name: 'Changed source', exact: true, level: 2 }),
     ).toBeVisible();
     await page.getByRole('button', { name: 'legacy.md Unclassified', exact: false }).click();
-    await expect(reader.getByText('Preparation blocked.', { exact: false })).toBeVisible();
+    const warning = reader.getByRole('region', { name: 'Preparation blocked' });
+    await expect(warning).toContainText('Preparation blocked.');
+    await expect(warning).toContainText('Valid card metadata is required');
     await expect(reader.getByRole('button', { name: 'Edit in Write', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: /collision-a.md Unclassified/ }).click();
-    await reader.getByText('Details', { exact: true }).click();
-    await reader.getByRole('button', { name: 'Inspect collision-a.md', exact: true }).click();
+    await expect(reader.getByText('Details', { exact: true })).toHaveCount(0);
+    await warning.getByRole('button', { name: 'Inspect collision-a.md', exact: true }).click();
     await expect(reader.getByRole('button', { name: 'Edit in Write', exact: true })).toBeDisabled();
     await expect(
       reader.getByRole('button', { name: 'Add to session…', exact: true }),
@@ -222,8 +224,10 @@ test('failed Add retries safely and a delayed Add keeps its captured destination
     await expect.poll(() => dispatched).toBe(true);
     await page.getByLabel('Current session').selectOption(f.sessions[1].id);
     await expect(
-      reader.getByText('Destination: Second destination', { exact: true }),
-    ).toBeVisible();
+      page.getByLabel('Current session'),
+    ).toHaveValue(f.sessions[1].id);
+    await expect(reader.getByText(/^Destination:/)).toHaveCount(0);
+    await expect(reader.getByRole('button', { name: 'Choose another session' })).toHaveCount(0);
     release();
     await expect
       .poll(async () => (await (await request.get(endpoint)).json()).items.length)
@@ -338,8 +342,10 @@ test('Draft precedence, update direction, changed/missing originals and deletion
     await page.getByRole('button', { name: 'Refresh Markdown', exact: true }).click();
     await reader.getByRole('button', { name: 'Reload selected document', exact: true }).click();
     await expect(reader.getByText('Newer saved revision.', { exact: true })).toBeVisible();
-    await reader.getByText('Details', { exact: true }).click();
-    await expect(reader.getByText(/card-0.md · unavailable/)).toBeVisible();
+    await expect(reader.getByText('Source file missing · card-0.md')).toBeVisible();
+    await reader.getByRole('button', { name: 'Document tools' }).click();
+    await page.getByRole('menuitem', { name: 'Document outline' }).click();
+    await expect(reader.getByRole('navigation', { name: 'Document outline' })).toBeVisible();
     await page.getByRole('button', { name: /Independent document npc/ }).click();
     await expect(reader.getByText('Draft-only text.', { exact: true })).toBeVisible();
     // Restore the original Source and confirm removal of the linked membership.
@@ -554,6 +560,8 @@ test('C3 refresh, search, safe selection, distinct session count and partial res
     await expect(page.locator('.catalogue-row')).toHaveCount(1);
     await refresh.click();
     await expect(page.getByRole('status').filter({ hasText: /2 markdown changed/ })).toBeVisible();
+    const reviewChanges = page.locator('markdown-updates').getByRole('button', { name: 'Review changes' });
+    await expect(reviewChanges.getByText('Pending')).toBeVisible();
     await expect(page.locator('.catalogue-row')).toHaveCount(1);
     await page.getByRole('button', { name: 'Clear search', exact: true }).click();
     await page.locator('markdown-updates').getByRole('button', { name: 'Review changes' }).click();
@@ -574,6 +582,7 @@ test('C3 refresh, search, safe selection, distinct session count and partial res
     await changes.getByRole('button', { name: 'Back' }).click();
     await page.keyboard.press('Escape');
     await expect(changes).toBeHidden();
+    await expect(reviewChanges.getByText('Pending')).toBeVisible();
     const read = async (n: number) => (await request.get(base + '/drafts/' + draftIds[n])).json();
     expect((await read(0)).fields.title).toBe('Card 00');
     await page.locator('markdown-updates').getByRole('button', { name: 'Review changes' }).click();

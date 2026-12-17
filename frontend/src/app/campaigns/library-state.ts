@@ -79,18 +79,31 @@ export class LibraryState {
     this.refreshing.set(false);
     this.loading.set(false);
     this.error.set('');
+    let campaign: Campaign;
     try {
-      const campaign = await firstValueFrom(
+      campaign = await firstValueFrom(
         this.campaignsApi.registerCampaign({ name, directory }),
       );
-      this.campaigns.update((items) => [...items, campaign]);
-      if (token === this.epoch) await this.select(campaign.id);
     } catch (error) {
-      if (token === this.epoch) this.fail(error);
+      return { campaign: null, problem: this.errorMessage(error) };
+    }
+    this.campaigns.update((items) => items.some(({ id }) => id === campaign.id) ? items : [...items, campaign]);
+    const problem = token === this.epoch
+      ? await this.selectRegistered(campaign.id)
+      : 'Campaign registered. Select it from the campaign menu.';
+    return { campaign, problem };
+  }
+  async selectRegistered(id: string) {
+    try {
+      if (!(await this.select(id)))
+        return 'Campaign registered. ' + (this.error() || 'Resolve pending work before selecting it.');
+      return this.error() ? 'Campaign registered. ' + this.error() : '';
+    } catch (error) {
+      return 'Campaign registered. ' + this.errorMessage(error);
     }
   }
   async select(id: string, refresh = true) {
-    if (!(await this.beforeSelect(id))) return;
+    if (!(await this.beforeSelect(id))) return false;
     const token = ++this.epoch;
     this.searchEpoch++;
     this.documentEpoch++;
@@ -105,10 +118,12 @@ export class LibraryState {
     this.notice.set('');
     this.refreshing.set(false);
     this.loading.set(true);
+    let selected = false;
     try {
       await firstValueFrom(this.campaignsApi.selectCampaign(id));
+      selected = true;
       const library = await firstValueFrom(this.sourcesApi.getLibrary(id));
-      if (token !== this.epoch) return;
+      if (token !== this.epoch) return false;
       this.library.set(library);
       if (refresh) await this.refresh();
       else await this.browse();
@@ -117,6 +132,7 @@ export class LibraryState {
     } finally {
       if (token === this.epoch) this.loading.set(false);
     }
+    return selected && token === this.epoch;
   }
   async refresh() {
     const campaign = this.selected();
@@ -338,10 +354,11 @@ export class LibraryState {
     }
   }
   private fail(error: unknown) {
-    this.error.set(
-      error instanceof HttpErrorResponse
-        ? (error.error?.detail ?? 'Cannot reach the local backend.')
-        : 'The operation failed. Please retry.',
-    );
+    this.error.set(this.errorMessage(error));
+  }
+  private errorMessage(error: unknown) {
+    return error instanceof HttpErrorResponse
+      ? (error.error?.detail ?? 'Cannot reach the local backend.')
+      : 'The operation failed. Please retry.';
   }
 }

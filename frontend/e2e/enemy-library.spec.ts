@@ -59,7 +59,7 @@ test('EN-01 to EN-07 NPC creation, stats replacement, Details, preparation and r
     await card.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(details).toContainText('91 (26d6)');
     await expect(details).toContainText('Legendary Action Uses');
-    await details.getByRole('button', { name: 'Close details' }).click();
+    await details.press('Escape');
     await title.fill('Captain Mira');
     await editor.locator('summary').click();
     await load.click();
@@ -86,11 +86,12 @@ test('EN-01 to EN-07 NPC creation, stats replacement, Details, preparation and r
       stats: updated.fields.stats,
     });
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
+    await page.getByRole('navigation', { name: 'Editing tabs' }).getByRole('button', { name: 'Card', exact: true }).click();
     await card.getByRole('button', { name: 'Flip to back' }).click();
     await card.getByRole('button', { name: 'Details', exact: true }).click();
     await expect(details).toContainText('Mind Blank (cast before combat)');
     await expect(details).toContainText('123');
-    await details.getByRole('button', { name: 'Close details' }).click();
+    await details.press('Escape');
     const session = await (
       await request.post(base + '/sessions', { data: { title: 'Enemies', objective: '' } })
     ).json();
@@ -153,6 +154,7 @@ test('EN-04 EN-12 loading onto an ordinary NPC preserves authored fields across 
       await request.put(url, { data: { revision: draft.revision, fields } })
     ).json();
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}`);
+    await page.getByRole('navigation', { name: 'Editing tabs' }).getByRole('button', { name: 'Card', exact: true }).click();
     const editor = page.locator('stats-editor');
     await editor.locator('summary').click();
     const picker = page.getByRole('dialog', { name: 'Enemy library' });

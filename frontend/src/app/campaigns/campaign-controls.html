@@ -1,68 +1,77 @@
-<section aria-label="Campaign management">
+<dialog #dialog aria-labelledby="campaign-management-title"
+  (close)="closed()" (cancel)="busy() && $event.preventDefault()">
   <header>
-    <h2>Campaign management</h2>
-    <button matButton (click)="close.emit()" aria-label="Close campaign management">Close</button>
+    <h2 id="campaign-management-title">Campaign management</h2>
+    <button matButton type="button" aria-label="Close campaign management"
+      [disabled]="busy()" (click)="dialog.close()">Close</button>
   </header>
-  @if (state.selected(); as campaign) {
-    <p class="directory">{{ campaign.directory }}</p>
-    <div class="actions">
-      <button matButton (click)="editRules()" [disabled]="!ready()">Source rules</button>
-    </div>
-  }
-  <details [open]="!state.selected()">
-    <summary>Register a campaign</summary>
-    <form (ngSubmit)="state.register(name, directory)">
-      <label
-        >Display name<input
-          name="name"
-          [(ngModel)]="name"
-          required
-          maxlength="200"
-          [disabled]="!ready()"
-      /></label>
-      <label
-        >Folder path<input
-          name="directory"
-          [(ngModel)]="directory"
-          required
-          placeholder="/path/to/campaign"
-          [disabled]="!ready()"
-      /></label>
-      <button
-        matButton="filled"
-        type="submit"
-        [disabled]="!ready() || !name.trim() || !directory.trim()"
-      >
-        Register campaign
-      </button>
-    </form>
-  </details>
-  @if (editingRules) {
-    <form class="rules" (ngSubmit)="state.configure(includes, excludes)">
-      <p>
-        Relative paths: * and ? match within a directory; ** spans directories. Exclusions win. One
-        pattern per line.
-      </p>
-      <label
-        >Include patterns<textarea
-          name="includes"
-          [(ngModel)]="includes"
-          rows="4"
-          [disabled]="!ready()"
-        ></textarea>
-      </label>
-      <label
-        >Exclude patterns<textarea
-          name="excludes"
-          [(ngModel)]="excludes"
-          rows="7"
-          [disabled]="!ready()"
-        ></textarea>
-      </label>
+  @switch (view()) {
+    @case ('management') {
+      @if (state.selected(); as campaign) {
+        <h3>{{ campaign.name }}</h3>
+        <p class="directory">{{ campaign.directory }}</p>
+      }
       <div class="actions">
-        <button matButton="filled" type="submit" [disabled]="!ready()">Save source rules</button
-        ><button matButton type="button" (click)="editingRules = false">Close rules</button>
+        @if (state.selected()) {
+          <button matButton data-open="rules" (click)="editRules()" [disabled]="!ready()">Source rules</button>
+        }
+        <button matButton="outlined" data-open="registration" (click)="openRegistration()" [disabled]="!ready()">
+          Register a campaign
+        </button>
       </div>
-    </form>
+    }
+    @case ('registration') {
+      <form (ngSubmit)="register()">
+        <h3>Register campaign</h3>
+        <label>
+          Display name
+          <input name="name" [(ngModel)]="name" required maxlength="200"
+            [disabled]="busy() || !!registeredCampaign()" />
+        </label>
+        <label>
+          Folder path
+          <input name="directory" [(ngModel)]="directory" required placeholder="/path/to/campaign"
+            [disabled]="busy() || !!registeredCampaign()" />
+        </label>
+        @if (problem()) {
+          <p class="form-error" role="alert">{{ problem() }}</p>
+        }
+        <footer>
+          <button matButton type="button" [disabled]="busy()" (click)="showManagement()">
+            {{ registeredCampaign() ? 'Back' : 'Cancel' }}
+          </button>
+          <button matButton="filled" type="submit"
+            [disabled]="busy() || !ready() || !name.trim() || !directory.trim()">
+            {{ busy() ? 'Working…' : registeredCampaign() ? 'Retry selection and refresh' : 'Register' }}
+          </button>
+        </footer>
+      </form>
+    }
+    @case ('rules') {
+      <form (ngSubmit)="saveRules()">
+        <h3>Source rules</h3>
+        <p>
+          Use paths relative to the campaign folder. Enter one pattern per line.
+          * and ? match within a directory. ** spans directories. Exclusions win.
+        </p>
+        <label>
+          Include patterns
+          <textarea name="includes" [(ngModel)]="includes" rows="4" [disabled]="!ready() || busy()"></textarea>
+        </label>
+        <label>
+          Exclude patterns
+          <textarea name="excludes" [(ngModel)]="excludes" rows="7" [disabled]="!ready() || busy()"></textarea>
+        </label>
+        @if (problem()) {
+          <p class="form-error" role="alert">{{ problem() }}</p>
+        } @else if (state.notice()) {
+          <p role="status">{{ state.notice() }}</p>
+        }
+        <footer>
+          <button matButton type="button" [disabled]="busy()" (click)="showManagement()">Back</button>
+          <button matButton="filled" type="submit" [disabled]="!ready() || busy()">Save source rules</button>
+        </footer>
+      </form>
+    }
   }
-</section>
+</dialog>

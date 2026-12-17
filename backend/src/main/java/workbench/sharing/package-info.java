@@ -10,7 +10,7 @@
 ///
 /// ## Back disclosure — CD3
 /// - **SCP-R2.1** — New distributions shall default to unrevealed backs and retain the explicitly chosen initial permission in retry intent; changed intent shall conflict with a completed operation.
-/// - **SCP-R2.2** — All player reads, layouts and mutation responses shall withhold unrevealed back information and non-front metadata, while retaining title/type/quote and front artwork. Unrevealed shall remain distinct from an empty revealed back.
+/// - **SCP-R2.2** — All player reads, layouts and mutation responses shall withhold unrevealed back information and non-front metadata, while retaining title/type/quote/summary and front artwork. Unrevealed shall remain distinct from an empty revealed back.
 /// - **SCP-R2.3** — DM Reveal back on an active instance shall permanently reveal its frozen back text and metadata, idempotently, without changing stats disclosure, identity, recipient or placement. Players shall have no reveal operation.
 /// - **SCP-R2.4** — Claim, transfer, terminal removal, retry and restart shall preserve disclosure state; failed reveal shall not partially change permission or history.
 ///

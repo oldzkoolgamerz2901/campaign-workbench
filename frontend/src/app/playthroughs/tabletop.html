@@ -1,4 +1,4 @@
-<section aria-label="Play tabletop" cdkDropListGroup [class.dragging]="dragging()">
+<section aria-label="Play tabletop">
   <div class="table-slots">
     <section class="table-slot scene-slot" aria-label="Active Scene">
       <header><h3>Active Scene</h3></header>
@@ -70,19 +70,10 @@
         <div
           class="pile-display"
           [class.stacked]="pile(slot).items.length > 1"
-          cdkDropList
-          [cdkDropListData]="slot"
-          [cdkDropListSortingDisabled]="true"
-          [cdkDropListDisabled]="locked()"
-          (cdkDropListDropped)="drop($event, slot)"
+
         >
           @if (cover) {
             <div
-              cdkDrag
-              (cdkDragStarted)="dragging.set(true)"
-              (cdkDragEnded)="dragging.set(false)"
-              [cdkDragData]="cover.id"
-              [cdkDragDisabled]="locked()"
               class="card-entry"
               [attr.data-item-id]="cover.id"
             >
@@ -91,7 +82,7 @@
               />
             </div>
           } @else {
-            <div class="empty-slot">Drop a card here</div>
+            <div class="empty-slot">Empty pile</div>
           }
           <button
             class="cover-arrow previous-cover"
@@ -121,15 +112,7 @@
       Session Cards
       <small>{{ sessionCards().length }} / {{ state.current()?.sessionCards?.length ?? 0 }}</small>
     </h3>
-    <div
-      class="used-holder"
-      cdkDropList
-      [cdkDropListData]="'USED'"
-      [cdkDropListSortingDisabled]="true"
-      [cdkDropListDisabled]="locked() || filtered()"
-      (cdkDropListDropped)="drop($event, 'USED')"
-      aria-label="Used cards drop target"
-    >
+    <div class="used-holder">
       <button
         [disabled]="disabled()"
         [attr.aria-expanded]="usedOpen()"
@@ -146,10 +129,10 @@
       role="list"
       aria-label="Session Cards"
       cdkDropList
+      cdkDropListAutoScrollDisabled
       cdkDropListOrientation="horizontal"
-      [cdkDropListData]="'SESSION_CARDS'"
       [cdkDropListDisabled]="locked() || filtered()"
-      (cdkDropListDropped)="drop($event, 'SESSION_CARDS', true)"
+      (cdkDropListDropped)="drop($event, 'SESSION_CARDS')"
     >
       @for (item of sessionCards(); track item.id) {
         <div
@@ -157,8 +140,7 @@
           [class.selected]="selected() === item.id"
           role="listitem"
           cdkDrag
-          (cdkDragStarted)="dragging.set(true)"
-          (cdkDragEnded)="dragging.set(false)"
+          (cdkDragStarted)="beginDrag()"
           [cdkDragData]="item.id"
           [cdkDragDisabled]="locked() || filtered()"
           [attr.data-item-id]="item.id"
@@ -194,8 +176,8 @@
         class="card-shelf"
         role="list"
         cdkDropList
+        cdkDropListAutoScrollDisabled
         cdkDropListOrientation="horizontal"
-        [cdkDropListData]="'USED'"
         [cdkDropListDisabled]="locked() || filtered()"
         (cdkDropListDropped)="drop($event, 'USED')"
       >
@@ -205,8 +187,7 @@
             [class.selected]="selected() === item.id"
             role="listitem"
             cdkDrag
-            (cdkDragStarted)="dragging.set(true)"
-            (cdkDragEnded)="dragging.set(false)"
+            (cdkDragStarted)="beginDrag()"
             [cdkDragData]="item.id"
             [cdkDragDisabled]="locked() || filtered()"
             [attr.data-item-id]="item.id"
@@ -224,76 +205,30 @@
   <dialog
     #pileDialog
     class="pile-dialog"
-    cdkDropListGroup
+
     [attr.aria-label]="pileTitle(openedPile()) + ' · Show all'"
     (cancel)="closePile()"
   >
     <header class="tray-heading">
       <h2 id="pile-title">{{ pileTitle(openedPile()) }} · Show all</h2>
-      <div class="tray-destinations">
-        <div
-          class="tray-target"
-          cdkDropList
-          [cdkDropListData]="otherPile(openedPile())"
-          [cdkDropListSortingDisabled]="true"
-          [cdkDropListDisabled]="locked()"
-          (cdkDropListDropped)="drop($event, otherPile(openedPile()))"
-          aria-label="Other pile drop target"
-        >
-          <span>Other pile</span><small>{{ pileTitle(otherPile(openedPile())) }}</small>
-        </div>
-        <div
-          class="tray-target"
-          cdkDropList
-          [cdkDropListData]="'SESSION_CARDS'"
-          [cdkDropListSortingDisabled]="true"
-          [cdkDropListDisabled]="locked() || filtered()"
-          (cdkDropListDropped)="drop($event, 'SESSION_CARDS')"
-          aria-label="Session Cards drop target"
-        >
-          Session Cards
-        </div>
-        <div
-          class="tray-target"
-          cdkDropList
-          [cdkDropListData]="'USED'"
-          [cdkDropListSortingDisabled]="true"
-          [cdkDropListDisabled]="locked() || filtered()"
-          (cdkDropListDropped)="drop($event, 'USED')"
-          aria-label="Used cards drop target"
-        >
-          Used cards
-        </div>
-      </div>
       <button #pileClose autofocus (click)="closePile()">Close pile</button>
     </header>
-    @if (state.status() === 'failed') {
-      <div class="tray-status">
-        <p role="alert">{{ state.error() }} Your pending action is retained.</p>
-        <button [disabled]="state.commandBusy()" (click)="state.retry()">
-          Review / retry table action
-        </button>
-        <button [disabled]="state.commandBusy()" (click)="closePile(); state.reload()">
-          Reload / discard table changes
-        </button>
-      </div>
-    }
+    <ng-container *ngTemplateOutlet="trayStatus" />
     <div
       class="pile-contents"
       cdkScrollable
       cdkDropList
+      cdkDropListAutoScrollDisabled
       cdkDropListOrientation="mixed"
-      [cdkDropListData]="openedPile()"
       [cdkDropListDisabled]="locked()"
-      (cdkDropListDropped)="drop($event, openedPile(), true)"
+      (cdkDropListDropped)="drop($event, openedPile())"
       aria-label="Pile cards"
     >
       @for (item of entries(pile(openedPile()).items); track item.id) {
         <div
           class="pile-entry"
           cdkDrag
-          (cdkDragStarted)="dragging.set(true)"
-          (cdkDragEnded)="dragging.set(false)"
+          (cdkDragStarted)="beginDrag()"
           cdkDragPreviewContainer="parent"
           [cdkDragData]="item.id"
           [cdkDragDisabled]="locked()"
@@ -310,6 +245,21 @@
         <p class="empty-tray">This pile is empty. Close to add cards.</p>
       }
     </div>
+  </dialog>
+  <dialog
+    #expandedDialog
+    class="expanded-dialog"
+    aria-label="Expanded Play card"
+    (close)="expandedClosed()"
+    (click)="dismissExpanded($event)"
+  >
+    <ng-container *ngTemplateOutlet="trayStatus" />
+    @if (item(expandedId()); as item) {
+      <ng-container *ngTemplateOutlet="
+        card;
+        context: { $implicit: item, location: openedPile(), inOverlay: true, isExpanded: true }
+      " />
+    }
   </dialog>
   <dialog
     #sceneDialog
@@ -390,6 +340,19 @@
       </button>
     }
   </dialog>
+  <ng-template #trayStatus>
+    @if (state.status() === 'failed') {
+      <div class="tray-status">
+        <p role="alert">{{ state.error() }} Your pending action is retained.</p>
+        <button [disabled]="state.commandBusy()" (click)="state.retry()">
+          Review / retry table action
+        </button>
+        <button [disabled]="state.commandBusy()" (click)="closePile(); state.reload()">
+          Reload / discard table changes
+        </button>
+      </div>
+    }
+  </ng-template>
   <ng-template #cardStatus let-item>
     @if (item.contentWarning) {
       <span role="status" [title]="item.contentWarning">
@@ -397,14 +360,15 @@
       </span>
     }
   </ng-template>
-  <ng-template #card let-item let-location="location" let-inOverlay="inOverlay" let-isCover="isCover">
+  <ng-template #card let-item let-location="location" let-inOverlay="inOverlay" let-isCover="isCover" let-isExpanded="isExpanded">
+    @let actionId = (isExpanded ? "expanded-actions-" : "tray-actions-") + item.id;
     @if (!isCover) {
       <ng-container *ngTemplateOutlet="cardStatus; context: { $implicit: item }" />
     }
     <playing-card
       cdkDragHandle
       [cdkDragHandleDisabled]="
-        location === 'SCENE' ||
+        location === 'SCENE' || isExpanded ||
         locked() ||
         (filtered() && (location === 'SESSION_CARDS' || location === 'USED'))
       "
@@ -426,20 +390,20 @@
         ':' +
         location +
         ':' +
-        (inOverlay ? pileViewGeneration() : 0)
+        (inOverlay ? pileViewGeneration() : 0) + (isExpanded ? ':expanded' : '')
       "
       [selectable]="true"
       [selectionLabel]="item.title"
       [selected]="selected() === item.id"
       [disabled]="disabled()"
-      (select)="read(item.id)"
+      (select)="isExpanded ? expandedDialog.close() : inOverlay ? expand(item.id) : read(item.id)"
       (openDocument)="read(item.id)"
     >
       @if (inOverlay) {
         <button
           cardActions
           class="card-menu"
-          [attr.popovertarget]="'tray-actions-' + item.id"
+          [attr.popovertarget]="actionId"
           [disabled]="locked()"
           [attr.aria-label]="'Card actions: ' + item.title"
         >
@@ -450,7 +414,9 @@
         <button
           cardActions
           class="card-menu"
+          #materialTrigger
           workbenchActionMenu [matMenuTriggerFor]="actions"
+          [matMenuTriggerData]="{ opener: materialTrigger }"
           [disabled]="locked()"
           [attr.aria-label]="'Card actions: ' + item.title"
         >
@@ -460,7 +426,7 @@
     </playing-card>
     @if (inOverlay) {
       <div
-        [id]="'tray-actions-' + item.id"
+        [id]="actionId"
         popover
         workbenchActionPopover
         class="tray-actions"
@@ -468,26 +434,8 @@
         [attr.aria-label]="'Actions for ' + item.title"
       >
         <h3>{{ item.title }}</h3>
-        <button autofocus [disabled]="locked()" (click)="closeCardActions($event); read(item.id)">
-          Read
-        </button>
-        <button
-          [disabled]="locked() || pile(openedPile()).items[0] === item.id"
-          (click)="shiftInTray($event, item.id, -1)"
-        >
-          Move earlier
-        </button>
-        <button
-          [disabled]="locked() || pile(openedPile()).items.at(-1) === item.id"
-          (click)="shiftInTray($event, item.id, 1)"
-        >
-          Move later
-        </button>
-        <button
-          [disabled]="locked()"
-          (click)="closeCardActions($event, true); move(item.id, otherPile(openedPile()))"
-        >
-          Move to Other pile
+        <button autofocus [disabled]="locked()" (click)="openOverlayPlacement(item, location, actionId, isExpanded, $event)">
+          Move to…
         </button>
         <button
           [disabled]="locked()"
@@ -504,31 +452,35 @@
       </div>
     }
     <mat-menu #actions="matMenu" [hasBackdrop]="false">
-      <button mat-menu-item (click)="read(item.id)">Read</button>
-      @if (isScene(item)) {
-        <button mat-menu-item (click)="showScene(item.id)">Activate Scene</button>
-      }
-      @for (destination of locations; track destination.id) {
-        @if (destination.id !== location) {
-          <button mat-menu-item (click)="move(item.id, destination.id)">
-            {{
-              destination.id === 'USED'
-                ? 'Mark used'
-                : destination.id === 'SESSION_CARDS'
-                  ? 'Return to Session Cards'
-                  : 'Move to ' + destination.title
-            }}
-          </button>
+      <ng-template matMenuContent let-opener="opener">
+        @if (isScene(item)) {
+          <button mat-menu-item (click)="showScene(item.id)">Activate Scene</button>
         }
-      }
-      @if (location === 'SESSION_CARDS' || location === 'USED') {
-        <button mat-menu-item [disabled]="filtered()" (click)="shift(item.id, location, -1)">
-          Move earlier
-        </button>
-        <button mat-menu-item [disabled]="filtered()" (click)="shift(item.id, location, 1)">
-          Move later
-        </button>
-      }
+        <button mat-menu-item (click)="openPlacement(item, location, opener)">Move to…</button>
+        @if (location !== 'SESSION_CARDS') {
+          <button mat-menu-item (click)="move(item.id, 'SESSION_CARDS')">Return to Session Cards</button>
+        }
+        @if (location !== 'USED') {
+          <button mat-menu-item (click)="move(item.id, 'USED')">Mark used</button>
+        }
+      </ng-template>
     </mat-menu>
   </ng-template>
+  <dialog #placementDialog class="placement-dialog" aria-label="Move card" (close)="placementClosed()">
+    @if (placement(); as edit) {
+      <h2>Move card</h2>
+      <p>{{ edit.title }}</p>
+      <label>Destination
+        <select [ngModel]="placementDestination()" (ngModelChange)="placementDestination.set($event)">
+          @for (destination of locations; track destination.id) {
+            @if (destination.id !== edit.source) {
+              <option [ngValue]="destination.id">{{ locationTitle(destination.id) }}</option>
+            }
+          }
+        </select>
+      </label>
+      <button type="button" [disabled]="locked()" (click)="savePlacement()">Move</button>
+      <button type="button" (click)="placementDialog.close()">Cancel</button>
+    }
+  </dialog>
 </section>

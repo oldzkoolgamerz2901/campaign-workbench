@@ -79,7 +79,24 @@ async function action(page: Page, title: string, name: string) {
     .locator('play-tabletop')
     .getByRole('button', { name: `Card actions: ${title}`, exact: true })
     .click();
-  await page.getByRole('menuitem', { name, exact: true }).click();
+  if (name.startsWith('Move to ')) {
+    await page.getByRole('menuitem', { name: 'Move to…', exact: true }).click();
+    await savePlacement(page, { destination: name.slice('Move to '.length) });
+  } else {
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  }
+}
+
+async function savePlacement(page: Page, choice: { destination: string }) {
+  const picker = page.getByRole('dialog', { name: 'Move card', exact: true });
+  await expect(picker.getByLabel('Position', { exact: true })).toHaveCount(0);
+  await picker.getByLabel('Destination').selectOption({ label: choice.destination });
+  await picker.getByRole('button', { name: 'Move', exact: true }).click();
+}
+async function trayAction(page: Page, title: string, action: string) {
+  await page.getByRole('button', { name: `Card actions: ${title}`, exact: true }).filter({ visible: true }).last().press('Enter');
+  await page.getByRole('group', { name: `Actions for ${title}`, exact: true })
+    .getByRole('button', { name: action, exact: true }).press('Enter');
 }
 async function saved(page: Page) {
   await page.evaluate(
@@ -233,11 +250,11 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
     await saved(page);
     await p1.getByRole('button', { name: 'Show all: References', exact: true }).click();
     const pile = page.getByRole('dialog', { name: 'References · Show all', exact: true });
-    await pile.getByRole('button', { name: 'Card actions: Relic', exact: true }).press('Enter');
-    await page
-      .getByRole('group', { name: 'Actions for Relic', exact: true })
-      .getByRole('button', { name: 'Move earlier', exact: true })
-      .press('Enter');
+    await dragOnto(
+      page,
+      pile.getByRole('article', { name: 'Read: Relic', exact: true }),
+      pile.getByRole('article', { name: 'Read: NPC', exact: true }),
+    );
     await saved(page);
     w = await (await request.get(`${f.endpoint}/workspace`)).json();
     expect(w.pile1.items).toEqual([relic, npc]);
@@ -417,12 +434,10 @@ test('complete-side reader isolates text selection and Close gestures from card 
     await page.mouse.up();
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBeTruthy();
     await expect(reader).toHaveCount(1);
-    const close = (await reader
-      .getByRole('button', { name: 'Close details', exact: true })
-      .boundingBox())!;
-    await page.mouse.move(close.x + 5, close.y + close.height / 2);
+    // The removed close button is replaced by the modal's outside gesture.
+    await page.mouse.move(1, 1);
     await page.mouse.down();
-    await page.mouse.move(close.x + 35, close.y + close.height / 2, { steps: 8 });
+    await page.mouse.move(31, 1, { steps: 8 });
     await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
     await page.mouse.up();
     await expect(reader).toBeHidden();
@@ -430,32 +445,26 @@ test('complete-side reader isolates text selection and Close gestures from card 
     expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
     // Keyboard close and its focus return remain available after the pointer interaction.
     await card.getByRole('button', { name: 'Details', exact: true }).press('Enter');
-    await reader.getByRole('button', { name: 'Close details', exact: true }).press('Enter');
+    await reader.press('Escape');
     await expect(reader).toBeHidden();
     await expect(card.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
     // Closing the reader must leave ordinary card-surface dragging enabled.
     await startSurfaceDrag(page, card);
     await expect(page.locator('.cdk-drag-preview')).toBeVisible();
-    const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true })
-      .locator('.pile-display');
-    await pile.scrollIntoViewIfNeeded();
-    for (let pass = 0; pass < 3; pass++) {
-      const target = (await pile.boundingBox())!;
-      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {
-        steps: 15,
-      });
-    }
+    const scrollBefore = await page.locator('.card-shelf').first().evaluate((el) => el.scrollLeft);
+    await page.mouse.move((page.viewportSize()?.width ?? 1280) - 2, 30, { steps: 15 });
+    await expect(page.locator('.cdk-drag-preview')).toBeVisible();
+    await page.waitForTimeout(150); // Observe the shelf through several animation frames at the viewport edge.
+    expect(await page.locator('.card-shelf').first().evaluate((el) => el.scrollLeft)).toBe(scrollBefore);
     await page.mouse.up();
-    await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
-      .toEqual([f.ids[1]]);
+    expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
   } finally {
     await page.mouse.up();
     await rm(f.root, { recursive: true, force: true });
   }
 });
 
-test('surface gestures distinguish clicks and controls, preserve preview geometry and traverse locations', async ({
+test('surface gestures distinguish clicks and controls and use explicit moves between locations', async ({
   page,
   request,
 }, info) => {
@@ -503,70 +512,30 @@ test('surface gestures distinguish clicks and controls, preserve preview geometr
       .getByRole('navigation', { name: 'Play supporting panel' })
       .getByRole('button', { name: 'Notes', exact: true })
       .click();
-    // Drag from the back, then from displayed pile covers, Used and back to Session Cards.
-    const targets = [
-      p1,
-      p2,
-      page.getByRole('region', { name: 'Active Scene', exact: true }),
-      table.locator('.collection-heading').getByLabel('Used cards drop target', { exact: true }),
-      table.getByRole('list', { name: 'Session Cards', exact: true }),
-    ];
-    for (const [index, target] of targets.entries()) {
-      const before = await (await request.get(`${f.endpoint}/workspace`)).json();
-      const sourceBox = await startSurfaceDrag(page, card());
-      const preview = page.locator('.cdk-drag-preview playing-card article');
-      await expect(preview).toBeVisible();
-      const previewBox = (await preview.boundingBox())!;
-      expect(previewBox.width).toBeCloseTo(sourceBox.width, 0);
-      expect(previewBox.height).toBeCloseTo(sourceBox.height, 0);
-      await expect(page.getByRole('region', { name: 'Active Scene', exact: true })).toHaveCSS(
-        'outline-style',
-        'dashed',
-      );
-      const destination = (await target.boundingBox())!;
-      await page.mouse.move(
-        destination.x + destination.width / 2,
-        destination.y + destination.height / 2,
-        { steps: 25 },
-      );
-      // CDK relocates its placeholder between containers; follow the live target after layout settles.
-      for (let pass = 0; pass < 2; pass++) {
-        const live = (await target.boundingBox())!;
-        await page.mouse.move(live.x + live.width / 2, live.y + live.height / 2, { steps: 10 });
-      }
-      if (index === 0) await page.screenshot({ path: info.outputPath('surface-drag-preview.png') });
-      await page.mouse.up();
-      await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
-      if (index === 2) {
-        expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
-      } else {
-        const location = ['pile1', 'pile2', '', 'used', 'sessionCards'][index];
-        await expect
-          .poll(async () => {
-            const w = await (await request.get(`${f.endpoint}/workspace`)).json();
-            return location.startsWith('pile') ? w[location].items : w[location];
-          })
-          .toContain(f.ids[1]);
-        if (index === 3)
-          await table.getByRole('button', { name: 'Used cards (1)', exact: true }).click();
-        await expect(card()).toHaveAttribute('data-side', 'front');
-        await expect(
-          page
-            .getByRole('navigation', { name: 'Play supporting panel' })
-            .getByRole('button', { name: 'Notes', exact: true }),
-        ).toHaveAttribute('aria-pressed', 'true');
-      }
-    }
-    // Keyboard movement also exposes ordering in Used, without requiring a drag.
+    const before = await (await request.get(`${f.endpoint}/workspace`)).json();
+    await startSurfaceDrag(page, card());
+    const preview = page.locator('.cdk-drag-preview playing-card article');
+    await expect(preview).toBeVisible();
+    const target = await p1.locator('.pile-display').boundingBox();
+    if (target) await page.mouse.move(target.x + 5, target.y + 5, { steps: 12 });
+    await page.mouse.up();
+    await expect(preview).toHaveCount(0);
+    expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
+    await action(page, 'NPC', 'Move to Pile 1');
+    await saved(page);
+    await action(page, 'NPC', 'Move to Pile 2');
+    await saved(page);
+    await expect(p2.getByRole('article', { name: 'Read: NPC' })).toBeVisible();
+    await action(page, 'NPC', 'Return to Session Cards');
+    await saved(page);
     await action(page, 'NPC', 'Mark used');
     await saved(page);
     await action(page, 'Relic', 'Mark used');
     await saved(page);
+    await table.getByRole('button', { name: 'Used cards (2)', exact: true }).click();
     await table.getByRole('button', { name: 'Card actions: Relic', exact: true }).press('Enter');
-    await page.getByRole('menuitem', { name: 'Move earlier', exact: true }).press('Enter');
-    await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).used)
-      .toEqual([f.ids[2], f.ids[1]]);
+    await expect(page.getByRole('menuitem', { name: 'Change position…', exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
     // The active Scene has no draggable ancestor and cannot be moved by a surface gesture.
     await action(page, 'Scene', 'Activate Scene');
     await page
@@ -629,7 +598,7 @@ test('filtered, saving and failed cards cannot start surface drags', async ({ pa
   }
 });
 
-test('direct card gestures transfer individual cards and invalid drops do not move them', async ({
+test('explicit moves transfer individual cards and local drag preserves the cover', async ({
   page,
   request,
 }) => {
@@ -637,24 +606,10 @@ test('direct card gestures transfer individual cards and invalid drops do not mo
   const [, npc, relic] = f.ids;
   try {
     await page.goto(f.url);
-    const source = page
-      .locator('play-tabletop')
-      .getByRole('article', { name: 'Read: NPC', exact: true });
     const target = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
-    await source.scrollIntoViewIfNeeded();
-    const a = (await source.boundingBox())!;
-    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(a.x + a.width / 2 + 15, a.y + a.height / 2, { steps: 4 });
-    await expect(page.locator('.cdk-drag-preview')).toBeVisible();
-    const dropZone = target.locator('.pile-display');
-    await dropZone.scrollIntoViewIfNeeded();
-    const b = (await dropZone.boundingBox())!;
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 25 });
-    await page.mouse.up();
-    await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
-      .toEqual([npc]);
+    await action(page, 'NPC', 'Move to Pile 1');
+    await saved(page);
+    await expect(target.getByRole('article', { name: 'Read: NPC' })).toBeVisible();
     await action(page, 'Relic', 'Move to Pile 1');
     await saved(page);
     await page.setViewportSize({ width: 1440, height: 1200 });
@@ -928,11 +883,8 @@ test.describe('touch surface gestures', () => {
       activeTouch = false;
       await expect.poll(() => reader.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
       await reader.evaluate((el) => el.scrollTo(0, 0));
-      const close = (await reader
-        .getByRole('button', { name: 'Close details', exact: true })
-        .boundingBox())!;
-      const closeX = close.x + 5,
-        closeY = close.y + close.height / 2;
+      const closeX = 1,
+        closeY = 1; // Outside Details, independent of its scroll position.
       await touch.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: closeX, y: closeY }],
@@ -941,12 +893,11 @@ test.describe('touch surface gestures', () => {
       await page.waitForTimeout(220);
       await touch.send('Input.dispatchTouchEvent', {
         type: 'touchMove',
-        touchPoints: [{ x: closeX + 30, y: closeY }],
+        touchPoints: [{ x: closeX + 1, y: closeY }],
       });
       await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       activeTouch = false;
-      await reader.getByRole('button', { name: 'Close details', exact: true }).tap();
       await expect(reader).toBeHidden();
       await expect(card.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
       expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
@@ -1011,13 +962,14 @@ test.describe('touch surface gestures', () => {
       expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
         f.ids[1],
       );
-      await gesture('NPC', tray.getByLabel('Other pile drop target', { exact: true }));
+      await trayAction(page, 'NPC', 'Move to…');
+      await savePlacement(page, { destination: 'Pile 2' });
       await expect
         .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile2.items)
         .toEqual([f.ids[1]]);
       const committed = await (await request.get(`${f.endpoint}/workspace`)).json();
       expect(committed.pile1.cover).toBe(f.ids[2]);
-      await gesture('Relic', tray.getByLabel('Used cards drop target', { exact: true }), true);
+      await gesture('Relic', tray.getByRole('button', { name: 'Close pile' }), true);
       expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(committed);
       await tray.getByRole('button', { name: 'Card actions: Relic', exact: true }).tap();
       await expect(
@@ -1034,7 +986,7 @@ test.describe('touch surface gestures', () => {
       await rm(f.root, { recursive: true, force: true });
     }
   });
-  test('tap reads while a held touch moves a single card', async ({ page, request }) => {
+  test('tap reads and a held drag cannot move into another location', async ({ page, request }) => {
     const f = await fixture(request);
     try {
       await page.goto(f.url);
@@ -1090,34 +1042,11 @@ test.describe('touch surface gestures', () => {
         });
       }
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect
-        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
-        .toEqual([f.ids[1]]);
       await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
-      const committed = await (await request.get(`${f.endpoint}/workspace`)).json();
-      const cover = (await card.boundingBox())!;
-      const coverX = cover.x + cover.width / 2,
-        coverY = cover.y + cover.height * 0.45;
-      await touch.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ x: coverX, y: coverY }],
-      });
-      await page.waitForTimeout(220);
-      await touch.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x: coverX + 20, y: coverY }],
-      });
-      await expect(page.locator('.cdk-drag-preview')).toBeVisible();
-      const other = (await page
-        .getByRole('region', { name: 'Runtime Pile 2', exact: true })
-        .boundingBox())!;
-      await touch.send('Input.dispatchTouchEvent', {
-        type: 'touchMove',
-        touchPoints: [{ x: other.x + other.width / 2, y: other.y + other.height / 2 }],
-      });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-      await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
-      expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(committed);
+      expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
+      await action(page, 'NPC', 'Move to Pile 1');
+      await saved(page);
+      await expect(page.getByRole('region', { name: 'Runtime Pile 1' }).locator('article')).toBeVisible();
       await touch.detach();
     } finally {
       await rm(f.root, { recursive: true, force: true });
@@ -1136,7 +1065,7 @@ async function dragOnto(page: Page, card: Locator, target: Locator) {
   await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
 }
 
-test('PUX-2 modal grid reorders across rows and uses each header destination with native keyboard actions', async ({
+test('PUX-2 modal grid reorders across rows and supports keyboard placement', async ({
   page,
   request,
 }, info) => {
@@ -1190,6 +1119,7 @@ test('PUX-2 modal grid reorders across rows and uses each header destination wit
     const actions = page.getByRole('group', { name: 'Actions for NPC', exact: true });
     await npcTrigger.press('Enter');
     await expect(actions).toBeVisible();
+    await expect(actions.getByRole('button', { name: 'Read', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(actions).toBeHidden();
     await expect(npcTrigger).toBeFocused();
@@ -1201,23 +1131,13 @@ test('PUX-2 modal grid reorders across rows and uses each header destination wit
     await expect(sceneActions).toBeVisible();
     await sceneTrigger.click();
     await expect(sceneActions).toBeHidden();
-    await npcTrigger.press('Enter');
-    await actions.getByRole('button', { name: 'Move earlier', exact: true }).press('Enter');
-    await expect(actions).toBeHidden();
-    [ordered[1], ordered[2]] = [ordered[2], ordered[1]];
-    await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
-      .toEqual(ordered);
     for (const [title, id, label, destination] of [
-      ['NPC', f.ids[1], 'Other pile drop target', 'PILE_2'],
-      ['Scene', f.ids[0], 'Session Cards drop target', 'SESSION_CARDS'],
-      ['Relic', f.ids[2], 'Used cards drop target', 'USED'],
+      ['NPC', f.ids[1], 'Pile 2', 'PILE_2'],
+      ['Scene', f.ids[0], 'Session Cards', 'SESSION_CARDS'],
+      ['Relic', f.ids[2], 'Used', 'USED'],
     ]) {
-      await dragOnto(
-        page,
-        tray.getByRole('article', { name: `Read: ${title}`, exact: true }),
-        tray.getByLabel(label, { exact: true }),
-      );
+      await trayAction(page, title, 'Move to…');
+      await savePlacement(page, { destination: label });
       await expect
         .poll(async () => {
           const state = await (await request.get(`${f.endpoint}/workspace`)).json();
@@ -1282,7 +1202,7 @@ test('PUX-2 compact piles handle zero, one and two cards, rename and cover cycli
     await saved(page);
     await expect(p1.locator('.pile-count')).toHaveText('2 cards');
     await expect(p1.locator('.stacked')).toHaveCount(1);
-    await expect(p1.locator('.cdk-drag')).toHaveCount(1);
+    await expect(p1.locator('.cdk-drag')).toHaveCount(0);
     await p1.getByRole('button', { name: 'Rename pile: Pile 1', exact: true }).click();
     await expect(p1.getByLabel('Pile name', { exact: true })).toBeFocused();
     await p1.getByLabel('Pile name', { exact: true }).fill('Discarded');
@@ -1309,8 +1229,12 @@ test('PUX-2 compact piles handle zero, one and two cards, rename and cover cycli
     await page.screenshot({ path: info.outputPath('focus-piles.png'), fullPage: true });
     await p1.getByRole('button', { name: 'Show all: Pile 1', exact: true }).click();
     const before = await (await request.get(`${f.endpoint}/workspace`)).json();
-    await tray.getByRole('article', { name: 'Read: NPC', exact: true }).press('Enter');
-    await expect(tray).toBeHidden();
+    const trigger = tray.getByRole('article', { name: 'Read: NPC', exact: true });
+    await trigger.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Expanded Play card' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tray).toBeVisible();
+    await expect(trigger).toBeFocused();
     expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
   } finally {
     await rm(f.root, { recursive: true, force: true });
@@ -1342,23 +1266,8 @@ test('PUX-2 tray stays bounded and scrolls independently at desktop and narrow w
       expect(dialog.y + dialog.height).toBeLessThanOrEqual(size.height);
       const heading = tray.locator('.tray-heading');
       const top = (await heading.boundingBox())!.y;
-      for (const label of [
-        'Other pile drop target',
-        'Session Cards drop target',
-        'Used cards drop target',
-      ]) {
-        const box = (await tray.getByLabel(label, { exact: true }).boundingBox())!;
-        expect(box.x).toBeGreaterThanOrEqual(dialog.x);
-        expect(box.x + box.width).toBeLessThanOrEqual(dialog.x + dialog.width);
-        if (size.width > 1000)
-          expect(
-            Math.abs(
-              box.y -
-                (await tray.getByRole('button', { name: 'Close pile', exact: true }).boundingBox())!
-                  .y,
-            ),
-          ).toBeLessThan(10);
-      }
+      await expect(heading.getByRole('button', { name: 'Close pile' })).toBeVisible();
+      await expect(heading.locator('.cdk-drop-list')).toHaveCount(0);
       const card = (await grid.locator('playing-card article').first().boundingBox())!;
       expect(card.height / card.width).toBeCloseTo(420 / 243, 2);
       await page.screenshot({ path: info.outputPath(`tray-${size.width}.png`) });
@@ -1419,7 +1328,8 @@ test('PUX-2 failed modal movement retains intent and retries with accessible key
     expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
       f.ids[1],
     );
-    await keyboardMove('NPC', 'Move to Other pile');
+    await keyboardMove('NPC', 'Move to…');
+    await savePlacement(page, { destination: 'Pile 2' });
     await saved(page);
     await keyboardMove('Relic', 'Return to Session Cards');
     await saved(page);
@@ -1433,35 +1343,42 @@ test('PUX-2 failed modal movement retains intent and retries with accessible key
   }
 });
 
-test('PUX-2 reading after closing the tray keeps the current page position', async ({
+test('Play reveals the document panel from a pile on a narrow screen', async ({
   page,
   request,
 }) => {
   const f = await fixture(request);
   try {
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await fillPile(request, f.endpoint, [f.ids[1]]);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(f.url);
+    await page.getByRole('button', { name: 'Hide Notes / Document panel' }).click();
+    await expect(page.getByRole('button', { name: 'Show Notes / Document panel' })).toBeVisible();
     await page.getByRole('button', { name: 'Show all: Pile 1', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: 'Pile 1 · Show all', exact: true })
-      .getByRole('button', { name: 'Close pile', exact: true })
-      .click();
-    const card = page
-      .locator('play-tabletop')
-      .getByRole('article', { name: 'Read: NPC', exact: true });
-    await card.scrollIntoViewIfNeeded();
-    await card.focus();
-    const y = await page.evaluate(() => scrollY);
-    expect(y).toBeGreaterThan(0);
-    await card.press('Enter');
-    await expect(page.locator('.source-page')).toBeFocused();
-    expect(await page.evaluate(() => scrollY)).toBe(y);
+    const tray = page.getByRole('dialog', { name: 'Pile 1 · Show all', exact: true });
+    const trigger = tray.getByRole('article', { name: 'Read: NPC', exact: true });
+    await trigger.press('Enter');
+    const expanded = page.getByRole('dialog', { name: 'Expanded Play card' });
+    await expect(expanded).toBeVisible();
+    await expect(expanded.locator(':scope > h2, :scope > h3')).toHaveCount(0);
+    await expect(page.locator('.source-page')).toBeHidden();
+    await expanded.getByRole('button', { name: 'Flip to back' }).click();
+    await expect(expanded.locator('article')).toHaveAttribute('data-side', 'back');
+    await expanded.getByRole('button', { name: 'Flip to front' }).click();
+    await expect(expanded.locator('article')).toHaveAttribute('data-side', 'front');
+    await expanded.getByRole('button', { name: 'Open full document' }).click();
+    await expect(expanded).toBeHidden();
+    await expect(tray).toBeHidden();
+    const reader = page.locator('.source-page');
+    await expect(reader).toBeFocused();
+    await expect(reader).toBeInViewport();
+    await expect(reader).toContainText('Complete frozen NPC document.');
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
 });
 
-test('PUX-2 keyboard reordering restores the saved card action focus for the next command', async ({
+test('Play expansion preserves tray focus and allows keyboard moves', async ({
   page,
   request,
 }) => {
@@ -1471,24 +1388,30 @@ test('PUX-2 keyboard reordering restores the saved card action focus for the nex
     await page.goto(f.url);
     await page.getByRole('button', { name: 'Show all: Pile 1', exact: true }).click();
     const tray = page.getByRole('dialog', { name: 'Pile 1 · Show all', exact: true });
-    const trigger = tray.getByRole('button', { name: 'Card actions: Relic', exact: true });
-    for (const [command, expected] of [
-      ['Move earlier', [f.ids[2], f.ids[1]]],
-      ['Move later', [f.ids[1], f.ids[2]]],
-    ] as const) {
+    const card = tray.getByRole('article', { name: 'Read: Relic', exact: true });
+    await card.press('Enter');
+    const expanded = page.getByRole('dialog', { name: 'Expanded Play card' });
+    const trigger = expanded.getByRole('button', { name: 'Card actions: Relic', exact: true });
+    const actions = expanded.getByRole('group', { name: 'Actions for Relic', exact: true });
+    const openMove = async () => {
       await trigger.press('Enter');
-      await page
-        .getByRole('group', { name: 'Actions for Relic', exact: true })
-        .getByRole('button', { name: command, exact: true })
-        .press('Enter');
-      await expect
-        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
-        .toEqual(expected);
-      await expect(trigger).toBeFocused();
-    }
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
-      f.ids[1],
-    );
+      await expect(actions.getByRole('button', { name: 'Change position…', exact: true })).toHaveCount(0);
+      await actions.getByRole('button', { name: 'Move to…', exact: true }).press('Enter');
+    };
+    await openMove();
+    await page.getByRole('dialog', { name: 'Move card', exact: true }).getByRole('button', { name: 'Cancel' }).press('Enter');
+    await expect(trigger).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(card).toBeFocused();
+    await card.press('Enter');
+    await openMove();
+    await savePlacement(page, { destination: 'Pile 2' });
+    await expect(expanded).toBeHidden();
+    await expect(tray.getByRole('button', { name: 'Close pile' })).toBeFocused();
+    const workspace = await (await request.get(`${f.endpoint}/workspace`)).json();
+    expect(workspace.pile1.items).toEqual([f.ids[1]]);
+    expect(workspace.pile1.cover).toBe(f.ids[1]);
+    expect(workspace.pile2.items).toEqual([f.ids[2]]);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

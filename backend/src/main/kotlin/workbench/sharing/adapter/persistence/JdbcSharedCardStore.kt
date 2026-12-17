@@ -84,6 +84,12 @@ class JdbcSharedCardStore(private val jdbc: JdbcTemplate, private val mapper: Ob
 
     override fun retained(campaign: UUID, card: UUID) = jdbc.query("$select WHERE s.campaign=? AND s.id=?",
         {r,_->RetainedSharedCard(r.data(),r.getObject("recipient",UUID::class.java),r.getString("state"))},campaign,card).singleOrNull()
+    override fun returnableCardIds(campaign: UUID, player: UUID) = jdbc.query(
+        """SELECT s.id FROM sharing.shared_card s
+           WHERE s.campaign=? AND s.recipient=? AND s.state='ACTIVE' AND s.mode='INVENTORY'""",
+        { row, _ -> row.getObject("id", UUID::class.java) }, campaign, player,
+    ).toSet()
+
     override fun transition(campaign: UUID, card: UUID, recipient: UUID?, state: String, kind: String, now: Instant): SharedCardData {
         repairDeparture(jdbc,campaign,card)
         val position=jdbc.queryForObject("SELECT COALESCE(max(position),0)+1 FROM sharing.shared_card WHERE campaign=? AND recipient IS NOT DISTINCT FROM ?::uuid AND state='ACTIVE' AND pile IS NULL",Long::class.java,campaign,recipient)!!

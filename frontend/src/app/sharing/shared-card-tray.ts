@@ -19,7 +19,6 @@ import {
   SharingDropTarget,
   SharingDrag,
   SharingDrop,
-  SharingDestination,
 } from './sharing-gestures';
 import { inject } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
@@ -96,9 +95,6 @@ export function playerVisibility(card: SharedCardData) {
           <section
             class="pile"
             [attr.aria-label]="pile.name"
-            [sharingTarget]="{ kind: 'location', collection: collection(), pile: pile.id }"
-            [accepts]="acceptLocation"
-            (dropped)="drop($event)"
           >
             <header class="pile-heading">
               <div class="pile-name">
@@ -192,22 +188,15 @@ export function playerVisibility(card: SharedCardData) {
           <p>No named piles.</p>
         }
       </div>
-      @if (!shownPile()) {
-        <ng-container *ngTemplateOutlet="targets" />
-      }
       <h3>Unsorted</h3>
       <div
         class="tray"
         cdkScrollable
-        [sharingTarget]="{ kind: 'location', collection: collection(), pile: null }"
-        [accepts]="acceptLocation"
-        (dropped)="drop($event)"
       >
         @for (card of visibleMembers(null); track card.id) {
           <div
             class="entry"
             [sharingTarget]="{
-              kind: 'location',
               collection: collection(),
               pile: card.pile || null,
               before: card.id,
@@ -228,13 +217,11 @@ export function playerVisibility(card: SharedCardData) {
         <button type="button" (click)="all.close()">Close pile</button>
       </div>
       @if (shownPile()) {
-        <ng-container *ngTemplateOutlet="targets" />
         <div class="grid">
           @for (card of visibleMembers(shown()); track card.id) {
             <div
               class="entry"
               [sharingTarget]="{
-                kind: 'location',
                 collection: collection(),
                 pile: card.pile || null,
                 before: card.id,
@@ -252,6 +239,7 @@ export function playerVisibility(card: SharedCardData) {
     </dialog>
     <dialog #expanded aria-label="Expanded card" (close)="closed()" (click)="outside($event)">
       @if (current(); as card) {
+        @if (commandError()) { <p role="status">{{ commandError() }}</p> }
         @if (!playerView() && card.visible.stats) {
           <small class="card-mode">Players see {{ playerVisibility(card) }}</small>
         }
@@ -267,7 +255,12 @@ export function playerVisibility(card: SharedCardData) {
           [artwork]="artwork()(card)"
           [detailsImage]="detailsImage()(card)"
           [documentAvailable]="false"
+          [selectable]="true"
+          [selectionLabel]="card.visible.title"
+          (select)="close()"
         >
+          <div cardActions><ng-container *ngTemplateOutlet="cardMenu; context: { $implicit: card }" /></div>
+          <div cardFooterActions><ng-container *ngTemplateOutlet="claim; context: { $implicit: card }" /></div>
           @if (revealAction(card); as action) {
             <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
               (click)="invoke(card, action)">{{ action }}</button>
@@ -279,7 +272,7 @@ export function playerVisibility(card: SharedCardData) {
         </playing-card>
       }
     </dialog>
-    <dialog #editor aria-label="Organize collection" (close)="editorClosed()">
+    <dialog #editor [class.move-editor]="editing() === 'MOVE'" [attr.aria-label]="editing() === 'MOVE' ? 'Move card' : 'Organize collection'" (close)="editorClosed()">
       <h3>
         {{
           editing() === 'CREATE'
@@ -297,101 +290,52 @@ export function playerVisibility(card: SharedCardData) {
       @if (editing() === 'DELETE') {
         <p>Delete {{ editPile()?.name }}? Its cards return to Unsorted.</p>
       }
-      @if (editing() === 'MOVE') {
-        <label
-          >Destination
-          <select
-            aria-label="Move destination"
-            [(ngModel)]="destination"
-            (ngModelChange)="before = ''"
-          >
-            <option value="">Unsorted</option>
-            @for (pile of piles(); track pile.id) {
-              <option [value]="pile.id">{{ pile.name }}</option>
-            }
-          </select></label
-        >
-        <label
-          >Position
-          <select aria-label="Move before" [(ngModel)]="before">
-            <option value="">At end</option>
-            @for (card of members(destination || null); track card.id) {
-              @if (card.id !== editCard()?.id) {
-                <option [value]="card.id">Before {{ card.visible.title }}</option>
-              }
-            }
-          </select></label
-        >
+      @if (editing() === 'MOVE' && editCard(); as card) {
+        <p class="move-card-title">{{ card.visible.title }}</p>
+        <fieldset class="move-destinations">
+          <legend>Destination</legend>
+          @for (option of moveDestinations(card); track option.id) {
+            <label>
+              <input type="radio" name="move-destination" [value]="option.id" [(ngModel)]="destination" />
+              <span>{{ option.name }}</span>
+            </label>
+          }
+        </fieldset>
       }
-      <button
-        type="button"
-        [disabled]="
-          disabled() || ((editing() === 'CREATE' || editing() === 'RENAME') && !name.trim())
-        "
-        (click)="save()"
-      >
-        {{ editing() === 'DELETE' ? 'Confirm pile deletion' : 'Save organization' }}
-      </button>
-      <button type="button" (click)="editor.close()">Cancel</button>
+      <div class="editor-buttons">
+        <button type="button" (click)="editor.close()">Cancel</button>
+        <button
+          type="button"
+          class="editor-save"
+          [disabled]="disabled() ||
+            ((editing() === 'CREATE' || editing() === 'RENAME') && !name.trim()) ||
+            (editing() === 'MOVE' && destination === null)"
+          (click)="save()"
+        >
+          {{ editing() === 'DELETE' ? 'Confirm pile deletion' : editing() === 'MOVE' ? 'Move' : 'Save organization' }}
+        </button>
+      </div>
     </dialog>
-    <ng-template #targets>
-      @if (gestures.active(); as source) {
-        <div class="drop-destinations" aria-label="Card destinations">
-          @if (canMove()) {
-            @for (location of locations(); track location.id) {
-              <div
-                class="drop-target"
-                [sharingTarget]="{ kind: 'location', collection: collection(), pile: location.id }"
-                [accepts]="acceptLocation"
-                (dropped)="drop($event)"
-              >
-                {{ source.kind === 'source' ? 'Share to' : 'Move to' }} {{ location.name }}
-              </div>
+    <ng-template #cardMenu let-card>
+      @if (canMoveCard(card) || menuActions(card).length) {
+        <details class="pile-menu shared-card-menu" workbenchActionMenu #menu="workbenchActionMenu">
+          <summary aria-label="Card actions">⋯</summary>
+          <div class="pile-options">
+            @if (canMoveCard(card)) {
+              <button type="button" [disabled]="disabled()" (click)="menu.select(); moveCard(card)">Move to…</button>
             }
-          }
-          @for (destination of destinations(); track destination.id + (destination.pile || '')) {
-            @if (acceptCollection(destination.id)(source)) {
-              <div
-                class="drop-target"
-                [sharingTarget]="{
-                  kind: 'collection',
-                  collection: destination.id,
-                  pile: destination.pile,
-                }"
-                [accepts]="acceptCollection(destination.id)"
-                (dropped)="drop($event)"
-              >
-                {{ destination.name }}
-              </div>
+            @for (action of menuActions(card); track action) {
+              <button type="button" [disabled]="disabled()" (click)="menu.select(); invoke(card, action)">
+                {{ action === 'Return to Group' ? action : action + '…' }}
+              </button>
             }
-          }
-          @if (
-            shownPile() && claimable() && source.kind === 'card' && source.mode === 'INVENTORY'
-          ) {
-            <div
-              class="drop-target"
-              [sharingTarget]="{ kind: 'claim' }"
-              [accepts]="acceptClaim"
-              (dropped)="drop($event)"
-            >
-              My Cards · Claim
-            </div>
-          }
-          @if (
-            source.kind === 'card' &&
-            source.collection === collection() &&
-            actionsFor(source.id).length
-          ) {
-            <div
-              class="drop-target"
-              [sharingTarget]="{ kind: 'remove' }"
-              [accepts]="acceptRemove"
-              (dropped)="drop($event)"
-            >
-              {{ actionsFor(source.id)[0] }} · confirm
-            </div>
-          }
-        </div>
+          </div>
+        </details>
+      }
+    </ng-template>
+    <ng-template #claim let-card>
+      @if (claimable() && actions()(card).includes('Claim')) {
+        <button class="claim-card" type="button" [disabled]="disabled()" (click)="invoke(card, 'Claim')">Claim to My Cards</button>
       }
     </ng-template>
     <ng-template #surface let-card let-pile="pile">
@@ -399,10 +343,10 @@ export function playerVisibility(card: SharedCardData) {
         {{ card.mode === 'HANDOUT' ? 'Handout' : 'Inventory' }}
         @if (!playerView() && card.visible.stats) { · {{ playerVisibility(card) }} }
       </small>
-      <div cdkDropList [cdkDropListSortingDisabled]="true">
+      <div cdkDropList cdkDropListAutoScrollDisabled [cdkDropListSortingDisabled]="true">
         <div
           [sharingDrag]="dragSource(card)"
-          [dragDisabled]="disabled() || (!canMove() && !actions()(card).length)"
+          [dragDisabled]="disabled() || !!pile || !canMove()"
           [attr.data-shared-card]="card.id"
         >
           <playing-card
@@ -421,6 +365,16 @@ export function playerVisibility(card: SharedCardData) {
             [selectionLabel]="pile ? 'Show all cards in pile' : 'Expand ' + card.visible.title"
             (select)="pile ? show(pile) : open(card.id)"
           >
+            <div cardActions>
+              @if (!pile || visibleMembers(pile).length === 1) {
+                <ng-container *ngTemplateOutlet="cardMenu; context: { $implicit: card }" />
+              }
+            </div>
+            <div cardFooterActions>
+              @if (!pile || visibleMembers(pile).length === 1) {
+                <ng-container *ngTemplateOutlet="claim; context: { $implicit: card }" />
+              }
+            </div>
             @if (revealAction(card); as action) {
               <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
                 (click)="invoke(card, action)">{{ action }}</button>
@@ -533,6 +487,76 @@ export function playerVisibility(card: SharedCardData) {
       display: grid;
       place-items: center;
       min-width: 44px;
+    }
+    .shared-card-menu summary {
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: var(--panel);
+      font-size: 1rem;
+    }
+    .shared-card-menu .pile-options {
+      inset-inline: 0 auto;
+    }
+    .claim-card {
+      margin: 0;
+      background: #304b39;
+      color: #f5efde;
+    }
+    .move-editor {
+      width: min(390px, calc(100vw - 1rem));
+      padding: clamp(0.75rem, 3vw, 1.25rem);
+    }
+    .move-card-title {
+      margin: 0.3rem 0 1rem;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+    .move-destinations {
+      display: grid;
+      gap: 0.35rem;
+      min-width: 0;
+      padding: 0;
+      margin: 0;
+      border: 0;
+    }
+    .move-destinations legend {
+      margin-bottom: 0.4rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .move-destinations label {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      min-height: 44px;
+      padding: 0.25rem 0.65rem;
+      margin: 0;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      cursor: pointer;
+      overflow-wrap: anywhere;
+    }
+    .move-destinations label:has(:checked) {
+      background: color-mix(in srgb, #4b6042 35%, var(--panel));
+      border-color: #aa9567;
+    }
+    .move-destinations input {
+      min-height: unset;
+      flex: none;
+      accent-color: #627d56;
+    }
+    .editor-buttons {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
+    .move-editor .editor-buttons {
+      margin-top: 0.75rem;
+    }
+    .move-editor .editor-save {
+      background: #304b39;
+      color: #f5efde;
+      min-width: 5rem;
     }
     .pile-options {
       position: absolute;
@@ -653,71 +677,43 @@ export class SharedCardTray implements OnDestroy {
   readonly gestures = inject(SharingGestures);
   readonly collection = input('group');
   readonly claimable = input(false);
-  readonly destinations = input<SharingDestination[]>([]);
-  readonly externalDrop = output<SharingDrop>();
-  readonly locations = computed(() => [
-    { id: null as string | null, name: 'Unsorted' },
-    ...this.piles().map((p) => ({ id: p.id, name: p.name })),
-  ]);
   dragSource(card: SharedCardData): SharingDrag {
     return {
-      kind: 'card',
       id: card.id,
       collection: this.collection(),
       pile: card.pile || null,
-      mode: card.mode,
     };
   }
-  readonly acceptLocation = (source: SharingDrag) =>
-    !this.disabled() &&
-    (source.kind === 'source'
-      ? this.collection() === 'group'
-      : this.canMove() && source.collection === this.collection());
   acceptOrder(card: SharedCardData) {
     return (source: SharingDrag) =>
-      source.kind === 'card' && source.id !== card.id && this.acceptLocation(source);
+      !this.disabled() && this.canMove() && source.id !== card.id &&
+      source.collection === this.collection() && source.pile === (card.pile || null);
   }
-  acceptCollection(id: string) {
-    return (source: SharingDrag) =>
-      !this.disabled() &&
-      (source.kind === 'source' || (source.mode === 'INVENTORY' && source.collection !== id));
-  }
-  readonly acceptClaim = (source: SharingDrag) =>
-    !this.disabled() &&
-    this.claimable() &&
-    source.kind === 'card' &&
-    source.collection === 'group' &&
-    source.mode === 'INVENTORY';
   readonly playerVisibility = playerVisibility;
   revealAction(card: SharedCardData) {
     if (this.playerView()) return;
     return this.actions()(card).find(action => action === 'Reveal back' || action === 'Reveal stats');
   }
-  actionsFor(id: string) {
-    const card = this.cards().find((c) => c.id === id);
-    return (card ? this.actions()(card) : []).filter((a) => a === 'Remove' || a === 'Withdraw');
+  menuActions(card: SharedCardData) {
+    return this.actions()(card).filter(action => ['Transfer', 'Remove', 'Withdraw', 'Return to Group'].includes(action));
   }
-  readonly acceptRemove = (source: SharingDrag) =>
-    !this.disabled() &&
-    source.kind === 'card' &&
-    source.collection === this.collection() &&
-    this.cards().some((c) => c.id === source.id) &&
-    this.actionsFor(source.id).length > 0;
   drop(event: SharingDrop) {
-    const { source, target } = event;
-    if (this.disabled()) return;
-    if (target.kind === 'location' && source.kind === 'card' && this.acceptLocation(source)) {
-      this.emit({
-        kind: 'MOVE',
-        card: source.id,
-        source: source.pile || undefined,
-        pile: target.pile || undefined,
-        before: target.before,
-      });
-    } else if (target.kind === 'remove' || target.kind === 'claim') {
-      const card = this.cards().find((c) => c.id === source.id);
-      if (card) this.invoke(card, target.kind === 'claim' ? 'Claim' : this.actionsFor(card.id)[0]);
-    } else this.externalDrop.emit(event);
+    const { source, target, after } = event;
+    if (this.disabled() || !this.canMove() || source.collection !== this.collection() ||
+        target.collection !== source.collection || source.pile !== target.pile) return;
+    const ids = this.members(source.pile).map(card => card.id);
+    const from = ids.indexOf(source.id);
+    if (from < 0 || !target.before || !ids.includes(target.before)) return;
+    ids.splice(from, 1);
+    const index = ids.indexOf(target.before) + (after ? 1 : 0);
+    if (from === index) return;
+    this.emit({
+      kind: 'MOVE',
+      card: source.id,
+      source: source.pile || undefined,
+      pile: source.pile || undefined,
+      before: ids[index],
+    });
   }
 
   readonly cards = input.required<SharedCardData[]>();
@@ -757,9 +753,11 @@ export class SharedCardTray implements OnDestroy {
 
   readonly actions = input<(card: SharedCardData) => string[]>(() => []);
   readonly disabled = input(false);
+  readonly commandError = input('');
   readonly command = output<{ card: SharedCardData; action: string }>();
   readonly organize = output<OrganizeCollection>();
   private readonly selected = signal('');
+  private readonly movingFromExpanded = signal<SharedCardData | null>(null);
   private readonly commandCard = signal('');
   readonly current = computed(() => this.cards().find((card) => card.id === this.selected()));
   readonly shown = signal<string | null>(null);
@@ -772,8 +770,7 @@ export class SharedCardTray implements OnDestroy {
   readonly editPile = signal<SharedPile | null>(null);
   readonly editCard = signal<SharedCardData | null>(null);
   name = '';
-  destination = '';
-  before = '';
+  destination: string | null = null;
   private readonly expanded = viewChild<ElementRef<HTMLDialogElement>>('expanded');
   private readonly all = viewChild<ElementRef<HTMLDialogElement>>('all');
   private readonly editor = viewChild<ElementRef<HTMLDialogElement>>('editor');
@@ -835,7 +832,10 @@ export class SharedCardTray implements OnDestroy {
       });
     });
     effect(() => {
-      if (!this.current()) this.close();
+      const card = this.current();
+      const move = this.movingFromExpanded();
+      if (!card || (move && (card.pile ?? null) !== (move.pile ?? null))) this.close();
+      if (move && !this.disabled()) this.movingFromExpanded.set(null);
     });
     effect(() => {
       if (this.shown() && !this.shownPile()) this.all()?.nativeElement.close();
@@ -892,25 +892,29 @@ export class SharedCardTray implements OnDestroy {
     if (this.members(pile.id).length) this.edit('DELETE', pile);
     else this.emit({ kind: 'DELETE', pile: pile.id });
   }
+  moveDestinations(card: SharedCardData) {
+    return [{ id: '', name: 'Unsorted' }, ...this.piles()]
+      .filter((destination) => destination.id !== (card.pile || ''));
+  }
+  canMoveCard(card: SharedCardData) {
+    return this.canMove() && this.moveDestinations(card).length > 0;
+  }
   moveCard(card: SharedCardData) {
     this.editCard.set(card);
-    this.destination = card.pile || '';
-    this.before = '';
+    this.destination = this.moveDestinations(card)[0]?.id ?? null;
     this.edit('MOVE');
   }
   save() {
     const kind = this.editing();
-    this.emit(
-      kind === 'MOVE'
-        ? {
-            kind,
-            card: this.editCard()!.id,
-            source: this.editCard()!.pile,
-            pile: this.destination || undefined,
-            before: this.before || undefined,
-          }
-        : { kind, pile: this.editPile()?.id, name: this.name, confirmed: kind === 'DELETE' },
-    );
+    if (kind === 'MOVE') {
+      const card = this.cards().find((candidate) => candidate.id === this.editCard()?.id);
+      if (!card || (card.pile ?? null) !== (this.editCard()?.pile ?? null) ||
+          !this.moveDestinations(card).some((option) => option.id === this.destination)) return;
+      if (this.selected() === card.id) this.movingFromExpanded.set(card);
+      this.emit({ kind, card: card.id, source: card.pile, pile: this.destination || undefined });
+    } else {
+      this.emit({ kind, pile: this.editPile()?.id, name: this.name, confirmed: kind === 'DELETE' });
+    }
     this.editor()?.nativeElement.close();
   }
   private emit(request: OrganizeCollection) {
@@ -959,10 +963,12 @@ export class SharedCardTray implements OnDestroy {
   }
   closed() {
     this.selected.set('');
+    this.movingFromExpanded.set(null);
     if (!this.all()?.nativeElement.open) this.restoreScroll();
     this.returnFocus(this.target);
   }
   editorClosed() {
+    this.editCard.set(null);
     this.returnFocus(this.editorTarget);
   }
   private active() {
