@@ -1,5 +1,6 @@
 package workbench
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.shouldBe
 import org.flywaydb.core.Flyway
@@ -33,6 +34,19 @@ class SharingDisclosureUpgradeTest : StringSpec({
                     sql.executeQuery("SELECT parameters->>'revealBack',parameters->>'recipient' FROM sharing.distribution").use { rows ->
                         rows.next() shouldBe true; rows.getString(1) shouldBe "true"; rows.getString(2) shouldBe null
                     }
+                }
+            }
+            migrate("31")
+            DriverManager.getConnection(db.jdbcUrl, db.username, db.password).use { connection ->
+                connection.createStatement().use { sql ->
+                    sql.executeQuery("SELECT back_revealed,stats_revealed FROM sharing.shared_card").use { rows ->
+                        rows.next() shouldBe true
+                        rows.getBoolean(1) shouldBe true
+                        rows.getBoolean(2) shouldBe false
+                    }
+                    shouldThrow<java.sql.SQLException> {
+                        sql.executeUpdate("UPDATE sharing.shared_card SET back_revealed=false,stats_revealed=true")
+                    }.sqlState shouldBe "23514"
                 }
             }
         } finally { db.stop() }

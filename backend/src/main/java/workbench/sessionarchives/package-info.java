@@ -4,7 +4,7 @@
 /// Approved product intent and architecture take precedence; phase gates remain mandatory.
 ///
 /// ## Requirements
-/// - **SAP-R1.1** — When a current session archive is exported and imported, Session Archives shall preserve each frozen quote. Supported predecessor archives lacking quote content shall remain readable with empty quotes.
+/// - **SAP-R1.1** — When a current session archive is exported and imported, Session Archives shall preserve the current saved quote for linked members and the retained quote for independent items. Supported predecessor archives lacking quote content shall remain readable with empty quotes.
 /// - **SAP-R1.2** — If quote fields are missing, malformed or unexpected for the declared wire version, Session Archives shall reject the archive before importing sessions.
 ///
 /// ## Invariants and exclusions

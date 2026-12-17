@@ -77,7 +77,7 @@ async function seed(request: APIRequestContext, root: string, illustrated = fals
   return { campaign: campaign.id, session: session.id, item: session.items[0].id };
 }
 
-test('G3.3 contextual claim transfer removal recovery and withdrawal during reading', async ({
+test('G3.3 claim, terminal removal and withdrawal during reading', async ({
   page,
   request,
   browser,
@@ -94,7 +94,7 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
     const preview = await (
       await request.post(`${prefix}/preview`, { data: { session, item } })
     ).json();
-    async function distribute(mode: string) {
+    async function distribute(mode: string, recipient: string | null = null) {
       const response = await request.post(`${prefix}/cards`, {
         data: {
           operation: crypto.randomUUID(),
@@ -102,7 +102,7 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
           item,
           fingerprint: preview.fingerprint,
           mode,
-          recipient: null,
+          recipient,
         },
       });
       expect(response.ok(), await response.text()).toBe(true);
@@ -111,6 +111,11 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
     const inventory = await distribute('INVENTORY');
     await page.goto(`/share?campaign=${campaign}&session=${session}`);
     await expect(page.locator('shared-card-tray .entry')).toHaveCount(1);
+    const destinations = page.getByRole('navigation', { name: 'Collections' });
+    const groupTotal = destinations.getByRole('button', { name: 'Group', exact: true });
+    const playerTotal = destinations.getByRole('button', { name: 'Mira', exact: true });
+    await expect(groupTotal).toContainText('1 card');
+    await expect(playerTotal).toContainText('0 cards');
     const gateway = await (await request.post('/api/gateway/enable', { data: {} })).json();
     const invite = await (
       await request.post(`${prefix}/players/${player.id}/pairing`, { data: {} })
@@ -127,6 +132,8 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(0);
     await expect(tablet.getByLabel('Shared cards', { exact: true })).toBeFocused();
     await expect(tablet.getByRole('button', { name: /My Cards.*New/ })).toBeVisible();
+    await expect(groupTotal).toContainText('0 cards');
+    await expect(playerTotal).toContainText('1 card');
     await tablet.getByRole('button', { name: /My Cards/ }).click();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(1);
     await drag(
@@ -135,7 +142,7 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
       tablet.getByText('Remove · confirm', { exact: true }),
     );
     let confirmation = tablet.getByRole('dialog', { name: 'Remove inventory' });
-    await expect(confirmation).toBeVisible();
+    await expect(confirmation).toContainText("Permanently remove Harbour guide from My Cards");
     await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
     expect(
       (await (await request.get(`${prefix}/collection?recipient=${player.id}`)).json()).cards[0].id,
@@ -148,38 +155,17 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
     await confirmation.getByRole('button', { name: 'Confirm removal' }).click();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(0);
     await expect(tablet.getByLabel('Shared cards', { exact: true })).toBeFocused();
-    await request.put(`${prefix}/players/${player.id}/active`, { data: { active: false } });
-    await page.getByRole('button', { name: 'Removed cards', exact: true }).click();
-    const recovery = page.getByRole('dialog', { name: 'Removed cards', exact: true });
-    await expect(recovery).toContainText('Mira');
-    await page.screenshot({ path: info.outputPath('recovery-1440.png'), fullPage: true });
-    await recovery.getByRole('button', { name: 'Restore Harbour guide' }).click();
-    await expect(recovery.getByRole('button', { name: 'Restore Harbour guide' })).toHaveCount(0);
-    await expect(recovery.getByRole('button', { name: 'Close removed cards' })).toBeFocused();
-    expect(
-      (await (await request.get(`${prefix}/collection?recipient=${player.id}`)).json()).cards[0].id,
-    ).toBe(inventory.id);
-    await recovery.getByRole('button', { name: 'Close removed cards' }).click();
-    await page
-      .getByRole('navigation', { name: 'Collections' })
-      .getByRole('button', { name: 'Mira', exact: true })
-      .click();
-    await expect(page.locator('shared-card-tray .entry')).toHaveCount(1);
-    await drag(
-      page,
-      page.locator('.tray [data-shared-card]'),
-      page
-        .getByRole('navigation', { name: 'Collections' })
-        .getByRole('button', { name: 'Group', exact: true }),
-    );
-    await expect
-      .poll(async () => (await (await request.get(`${prefix}/collection`)).json()).cards[0]?.id)
-      .toBe(inventory.id);
-    await request.put(`${prefix}/players/${player.id}/active`, { data: { active: true } });
+    expect((await (await request.get(`${prefix}/collection?recipient=${player.id}`)).json()).cards).toEqual([]);
+    await expect(playerTotal).toContainText('0 cards');
+    await expect(page.getByRole('button', { name: 'Removed cards', exact: true })).toHaveCount(0);
+    expect((await request.post(`${prefix}/cards/${inventory.id}/restore`, { data: {} })).status()).toBe(404);
+    expect((await request.get(`${prefix}/removed`)).status()).toBe(404);
+    const fresh = await distribute('INVENTORY');
+    expect(fresh.id).not.toBe(inventory.id);
     await tablet.getByRole('button', { name: /Group Cards/ }).click();
-    await tablet.reload();
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(1);
-    await request.post(`${prefix}/cards/${inventory.id}/remove`, { data: {} });
+    await request.post(`${prefix}/cards/${fresh.id}/remove`, { data: {} });
+    const preserved = await distribute('HANDOUT', player.id);
     const handout = await distribute('HANDOUT');
     await expect(tablet.locator('shared-card-tray .entry small')).toHaveText('Handout', {
       timeout: 12000,
@@ -190,28 +176,26 @@ test('G3.3 contextual claim transfer removal recovery and withdrawal during read
     await expanded.getByRole('button', { name: 'Flip to back' }).click();
     await expect(expanded.locator('article')).toHaveAttribute('data-side', 'back');
     await tablet.screenshot({ path: info.outputPath('expanded-800.png'), fullPage: true });
-    await page
-      .getByRole('navigation', { name: 'Collections' })
-      .getByRole('button', { name: 'Group', exact: true })
-      .click();
-    await expect(page.locator('shared-card-tray .entry small')).toHaveText('Handout');
-    await drag(
-      page,
-      page.locator('.tray [data-shared-card]'),
-      page.getByText('Withdraw · confirm', { exact: true }),
-    );
-    await page
-      .getByRole('dialog', { name: 'Withdraw card' })
-      .getByRole('button', { name: 'Confirm removal' })
-      .click();
+    await expect(groupTotal).toHaveAttribute('aria-pressed', 'true');
+    const card = page.locator(`.tray [data-shared-card="${handout.id}"]`);
+    await expect(card).toBeVisible();
+    const withdraw = () => drag(page, card, page.getByText('Withdraw · confirm', { exact: true }));
+    await withdraw();
+    const withdrawal = page.getByRole('dialog', { name: 'Withdraw card' });
+    await expect(withdrawal).toContainText('Permanently withdraw Harbour guide from Group · Unsorted');
+    await withdrawal.getByRole('button', { name: 'Cancel' }).click();
+    await expect(card).toBeVisible();
+    await withdraw();
+    await withdrawal.getByRole('button', { name: 'Confirm withdrawal' }).click();
+    await expect(groupTotal).toContainText('0 cards');
+    await expect(playerTotal).toContainText('1 card');
     await expect(expanded).not.toBeVisible({ timeout: 12000 });
     await expect(tablet.locator('shared-card-tray .entry')).toHaveCount(0);
     await expect(tablet.getByLabel('Shared cards', { exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Removed cards', exact: true }).click();
-    await expect(recovery).toContainText('Withdrawn');
-    await expect(recovery.getByRole('button', { name: 'Restore Harbour guide' })).toHaveCount(2);
-    const list = (await (await request.get(`${prefix}/removed`)).json()).cards;
-    expect(list.find((entry: any) => entry.card.id === handout.id).state).toBe('WITHDRAWN');
+    expect((await request.post(`${prefix}/cards/${handout.id}/restore`, { data: {} })).status()).toBe(404);
+    expect((await (await request.get(`${prefix}/collection?recipient=${player.id}`)).json()).cards.map(
+      (card: { id: string }) => card.id,
+    )).toEqual([preserved.id]);
     await tablet.setViewportSize({ width: 390, height: 844 });
     await tablet.screenshot({ path: info.outputPath('empty-390.png'), fullPage: true });
   } finally {

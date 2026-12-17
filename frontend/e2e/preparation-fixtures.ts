@@ -158,7 +158,7 @@ export async function importHistoricalSession(
 ) {
   const response = await request.post(`/api/campaigns/${campaign}/sessions/import`, {
     data: {
-      version: 12,
+      version: items.some((item) => item.provenance.authored?.approval === null) ? 15 : 12,
       sessions: [{ ...session, items }],
       notes: [],
       workspaces: [{ session: session.id, workspace: null }],

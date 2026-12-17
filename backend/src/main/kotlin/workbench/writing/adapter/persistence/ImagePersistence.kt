@@ -45,6 +45,17 @@ class JdbcWritingImageStore(private val jdbc: JdbcTemplate) : WritingImageStore 
     override fun metadata(owner: WritingImageOwner, hash: String) = jdbc.query(
         "SELECT hash,mime,width,height,byte_count FROM writing.image_original WHERE owner_kind=? AND owner_id=? AND hash=?",
         { r, _ -> ImageMetadata(r.getString("hash"), r.getString("mime"), r.getInt("width"), r.getInt("height"), r.getInt("byte_count")) }, kind(owner), id(owner), hash).singleOrNull()
+    override fun derivativeHashes(owner: WritingImageOwner, hashes: Set<String>): Map<String, Map<ImageVariant, String>> {
+        if (hashes.isEmpty()) return emptyMap()
+        val placeholders = hashes.joinToString(",") { "?" }
+        return jdbc.query(
+            """SELECT hash, variant, content_hash FROM writing.image_derivative
+               WHERE owner_kind=? AND owner_id=? AND policy=? AND hash IN ($placeholders)""",
+            { row, _ -> Triple(row.getString("hash"), ImageVariant.valueOf(row.getString("variant")), row.getString("content_hash")) },
+            kind(owner), id(owner), ImageLimits.POLICY, *hashes.toTypedArray()
+        ).groupBy({ it.first }, { it.second to it.third }).mapValues { it.value.toMap() }
+    }
+
     override fun original(owner: WritingImageOwner, hash: String) = jdbc.query(
         "SELECT content FROM writing.image_original WHERE owner_kind=? AND owner_id=? AND hash=?",
         { r, _ -> ImageBytes(r.getBytes(1)).also { check(it.sha256 == hash) } }, kind(owner), id(owner), hash).singleOrNull()

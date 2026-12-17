@@ -92,13 +92,13 @@ test('independent Write tabs, failed-save protection and full Library research r
         : route.continue(),
     );
     await page.getByLabel('Title', { exact: true }).fill('Saved before research');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Save failed');
+    await expect(page.getByLabel('Card save status')).toHaveText('Save failed');
     await references.getByRole('button', { name: 'Open full document', exact: false }).click();
     await expect(page).toHaveURL(/\/writing\?/);
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saved before research');
     await page.unroute(pattern);
     await page.getByRole('button', { name: 'Retry save', exact: true }).click();
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await references.getByRole('button', { name: 'Open full document', exact: false }).click();
     await expect(page).toHaveURL(/\/library\?/);
     await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(
@@ -213,7 +213,7 @@ test('Scene planning shares prepared targets, preserves notes scope and leaves r
   }
 });
 
-test('explicit replacement preserves identities/runtime and linked removal confirms Scene names', async ({
+test('automatic refresh preserves identities/runtime and linked removal confirms Scene names', async ({
   page,
   request,
 }) => {
@@ -240,9 +240,9 @@ test('explicit replacement preserves identities/runtime and linked removal confi
     const source = page.getByRole('article', { name: 'Prepared source', exact: true });
     const outline = page.getByLabel('Session outline');
     await outline.getByRole('button', { name: 'Reference NPC', exact: true }).click();
-    await expect(source.getByText('Update available', { exact: true })).toBeVisible();
+    await expect(source.getByText('Update available', { exact: true })).toHaveCount(0);
     const workspace = await (await request.get(`${f.endpoint}/workspace`)).json();
-    await source.getByRole('button', { name: 'Use latest version', exact: true }).click();
+    await expect(source.getByRole('button', { name: 'Use latest version', exact: true })).toHaveCount(0);
     await expect(source).toContainText('Explicitly updated text.');
     let saved = await (await request.get(f.endpoint)).json();
     expect(saved.items.map((i: { id: string }) => i.id)).toEqual(f.ids);
@@ -301,7 +301,7 @@ test('explicit replacement preserves identities/runtime and linked removal confi
   }
 });
 
-test('contextual Prepare Library adds a whole card and invalid type updates remain explicit', async ({
+test('contextual Prepare Library adds a whole card and type changes require no replacement', async ({
   page,
   request,
 }) => {
@@ -327,7 +327,7 @@ test('contextual Prepare Library adds a whole card and invalid type updates rema
         .getByLabel('Session outline')
         .getByRole('button', { name: 'Extra Library card', exact: true }),
     ).toBeVisible();
-    await expect(library.getByText('Already in session', { exact: true })).toBeVisible();
+    await expect(library.getByText('In session', { exact: true })).toBeVisible();
     await library.getByRole('button', { name: 'View prepared card', exact: true }).click();
     await expect(page.getByRole('article', { name: 'Prepared source', exact: true })).toContainText(
       'Explicit membership.',
@@ -345,8 +345,8 @@ test('contextual Prepare Library adds a whole card and invalid type updates rema
     const source = page.getByRole('article', { name: 'Prepared source', exact: true });
     await expect(
       source.getByRole('button', { name: 'Use latest version', exact: true }),
-    ).toBeDisabled();
-    await expect(source).toContainText('changed card type');
+    ).toHaveCount(0);
+    await expect(source).not.toContainText('changed card type');
     await expect(source).toContainText('Original Reference NPC text.');
   } finally {
     await rm(f.root, { recursive: true, force: true });
@@ -384,7 +384,7 @@ test('a delayed Writing save cannot open an older reference after the user selec
     await expect.poll(() => dispatched).toBe(true);
     await references.getByRole('button', { name: 'Reference Relic · item', exact: true }).click();
     release();
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await expect(page).toHaveURL(/\/writing\?/);
     await references.getByRole('button', { name: 'Open full document', exact: false }).click();
     await expect(page.getByRole('article', { name: 'Selected Library document' })).toContainText(

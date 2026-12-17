@@ -14,6 +14,18 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/campaigns/{campaign}/sharing")
 class DistributionController(private val service: DistributionService) {
+    @Operation(operationId="getSharePicker")
+    @ApiResponse(responseCode="200", content=[Content(mediaType="application/json", schema=Schema(implementation=SharePicker::class))])
+    @GetMapping("/sessions/{session}/picker", produces=["application/json"])
+    fun picker(@PathVariable campaign: UUID, @PathVariable session: UUID) = service.picker(campaign, session).response(noStore=true)
+
+    @Operation(operationId="getShareSourceImage")
+    @ApiResponse(responseCode="200", content=[Content(mediaType="image/jpeg", schema=Schema(type="string",format="binary"))])
+    @GetMapping("/sessions/{session}/picker/{item}/image", produces=["image/jpeg","image/png"])
+    fun sourceImage(@PathVariable campaign: UUID, @PathVariable session: UUID, @PathVariable item: UUID,
+        @RequestParam(required=true) hash: String, @RequestParam(defaultValue="false") details: Boolean) =
+        image(service.sourceImage(campaign, session, item, hash, details))
+
     @Operation(operationId="previewSharedCard")
     @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardPreview::class))])
     @PostMapping("/preview",consumes=["application/json"],produces=["application/json"])
@@ -28,6 +40,11 @@ class DistributionController(private val service: DistributionService) {
     @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCardData::class))])
     @PostMapping("/cards",consumes=["application/json"],produces=["application/json"])
     fun distribute(@PathVariable campaign: UUID,@RequestBody request: DistributeCard)=service.distribute(campaign,request).response(noStore=true)
+
+    @Operation(operationId="getSharedDestinationTotals")
+    @ApiResponse(responseCode="200", content=[Content(mediaType="application/json", schema=Schema(implementation=SharedDestinationTotals::class))])
+    @GetMapping("/destination-totals", produces=["application/json"])
+    fun destinationTotals(@PathVariable campaign: UUID) = service.destinationTotals(campaign).response(noStore=true)
 
     @Operation(operationId="getSharedCollection")
     @ApiResponse(responseCode="200",content=[Content(mediaType="application/json",schema=Schema(implementation=SharedCollection::class))])

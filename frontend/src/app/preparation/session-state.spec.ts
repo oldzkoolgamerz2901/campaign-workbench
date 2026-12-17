@@ -1,4 +1,5 @@
 import {
+  CardLibraryControllerService,
   PortableSessionControllerService,
   PlaythroughControllerService,
 } from '../../api/generated';
@@ -25,6 +26,8 @@ const session = (): SessionData => ({
 describe('Session working state', () => {
   let state: SessionState;
   const api = {
+    libraryContentStamp: vi.fn(),
+    currentSessionContent: vi.fn(),
     saveSession: vi.fn(),
     openPlayWorkspace: vi.fn(),
     movePlayCard: vi.fn(),
@@ -35,7 +38,7 @@ describe('Session working state', () => {
     createSession: vi.fn(),
     changeSceneAssociation: vi.fn(),
     preparedRemovalImpact: vi.fn(),
-    replacePreparedLibraryCard: vi.fn(),
+    linkSessionItem: vi.fn(),
     importPortableSessions: vi.fn(),
   };
   beforeEach(() => {
@@ -48,6 +51,7 @@ describe('Session working state', () => {
     TestBed.configureTestingModule({
       providers: [
         SessionState,
+        { provide: CardLibraryControllerService, useValue: api },
         { provide: PreparationControllerService, useValue: api },
         { provide: SessionLibraryControllerService, useValue: api },
         { provide: PortableSessionControllerService, useValue: api },
@@ -147,26 +151,24 @@ describe('Session working state', () => {
     expect(state.play.hasUnsaved()).toBe(true);
     expect(api.movePlayCard).toHaveBeenCalledTimes(1);
   });
-  it('flushes notes before replacement and pins both revisions while preserving edits during capture', async () => {
+  it('flushes notes before linking and pins both revisions while preserving edits during capture', async () => {
     await state.open('campaign-a', 'session-a');
     api.saveSession.mockReturnValue(of({ ...session(), revision: 2, notes: 'Saved notes' }));
     const result = new Subject<SessionData>();
-    api.replacePreparedLibraryCard.mockReturnValue(result);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValue(result);
     state.edit({ notes: 'Saved notes' });
-    const approving = state.replaceFromLibrary(
+    const linking = state.linkItem(
       'frozen',
-      { key: 'card:a', draft: 'draft-a', revision: 7 } as never,
-      'capture',
+      { title: 'Card', path: 'card.md', draft: 'draft-a', revision: 7 },
     );
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    expect(api.replacePreparedLibraryCard.mock.calls[0][3]).toEqual({
+    expect(api.linkSessionItem.mock.calls[0][3]).toEqual({
       revision: 2,
       draft: 'draft-a',
       draftRevision: 7,
-      key: 'card:a',
-      capture: 'capture',
     });
     expect(await state.allowLeave()).toBe(false);
     state.edit({ notes: 'New local notes' });
@@ -177,34 +179,34 @@ describe('Session working state', () => {
       items: [{ id: 'frozen' } as never],
     });
     result.complete();
-    expect(await approving).toBe(true);
+    expect(await linking).toBe(true);
     expect(state.current()?.notes).toBe('New local notes');
     expect(state.current()?.revision).toBe(3);
     expect(state.selectedItem()).toBe('frozen');
     expect(state.hasUnsaved()).toBe(true);
   });
-  it('retains the session on stale replacement and ignores late replacement responses after a campaign change', async () => {
+  it('retains the session on stale linking and ignores late linking responses after a campaign change', async () => {
     await state.open('campaign-a', 'session-a');
-    api.replacePreparedLibraryCard.mockReturnValueOnce(
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValueOnce(
       throwError(
         () => new HttpErrorResponse({ status: 409, error: { detail: 'Review the newer draft' } }),
       ),
     );
     expect(
-      await state.replaceFromLibrary(
+      await state.linkItem(
         'frozen',
-        { key: 'card:a', draft: 'draft-a', revision: 1 } as never,
-        'capture',
+        { title: 'Card', path: 'card.md', draft: 'draft-a', revision: 1 },
       ),
     ).toBe(false);
     expect(state.current()).toEqual(session());
     expect(state.error()).toBe('Review the newer draft');
     const late = new Subject<SessionData>();
-    api.replacePreparedLibraryCard.mockReturnValue(late);
-    const pending = state.replaceFromLibrary(
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValue(late);
+    const pending = state.linkItem(
       'frozen',
-      { key: 'card:a', draft: 'draft-a', revision: 1 } as never,
-      'capture',
+      { title: 'Card', path: 'card.md', draft: 'draft-a', revision: 1 },
     );
     await Promise.resolve();
     await Promise.resolve();
@@ -215,15 +217,15 @@ describe('Session working state', () => {
     expect(state.current()).toBeNull();
     expect(state.notice()).toBe('');
   });
-  it('ignores replacement completion when the campaign changes during reader rendering', async () => {
+  it('ignores linking completion when the campaign changes during reader rendering', async () => {
     await state.open('campaign-a', 'session-a');
     const rendering = new Subject<{ notes: { html: string; links: never[] }; items: never[] }>();
     api.renderSession.mockReturnValueOnce(rendering);
-    api.replacePreparedLibraryCard.mockReturnValue(of({ ...session(), revision: 2 }));
-    const pending = state.replaceFromLibrary(
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValue(of({ ...session(), revision: 2 }));
+    const pending = state.linkItem(
       'frozen',
-      { key: 'card:a', draft: 'draft-a', revision: 1 } as never,
-      'capture',
+      { title: 'Card', path: 'card.md', draft: 'draft-a', revision: 1 },
     );
     await Promise.resolve();
     await Promise.resolve();
@@ -333,10 +335,11 @@ describe('Session working state', () => {
     expect(await state.allowLeave()).toBe(true);
     expect(state.hasUnsaved()).toBe(false);
   });
-  it('waits for replacement mutations before autosaving newer local notes', async () => {
+  it('waits for linking mutations before autosaving newer local notes', async () => {
     await state.open('campaign-a', 'session-a');
     const addition = new Subject<SessionData>();
-    api.replacePreparedLibraryCard.mockReturnValue(addition);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValue(addition);
     const item = {
       id: 'item',
       title: 'Frozen',
@@ -357,10 +360,9 @@ describe('Session working state', () => {
     api.saveSession.mockReturnValue(
       of({ ...session(), revision: 3, notes: 'Typed during capture', items: [item] }),
     );
-    const added = state.replaceFromLibrary(
+    const added = state.linkItem(
       'item',
-      { key: 'card:a', draft: 'draft-a', revision: 1 } as never,
-      'capture',
+      { title: 'Card', path: 'card.md', draft: 'draft-a', revision: 1 },
     );
     await Promise.resolve();
     expect(state.mutating()).toBe(true);
@@ -535,24 +537,22 @@ describe('Session working state', () => {
     expect(api.changeSceneAssociation).not.toHaveBeenCalled();
     expect(state.current()?.notes).toBe('Unsaved');
   });
-  it('preserves local content when an explicit replacement conflicts', async () => {
+  it('preserves local content when an explicit linking conflicts', async () => {
     await state.open('campaign-a', 'session-a');
-    api.replacePreparedLibraryCard.mockReturnValue(
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.linkSessionItem.mockReturnValue(
       throwError(
         () => new HttpErrorResponse({ status: 409, error: { detail: 'Reload latest revision' } }),
       ),
     );
     expect(
-      await state.replaceFromLibrary(
+      await state.linkItem(
         'npc',
-        { key: 'card', draft: 'draft', revision: 7 },
-        'capture',
+        { title: 'Card', path: 'card.md', draft: 'draft', revision: 7 },
       ),
     ).toBe(false);
-    expect(api.replacePreparedLibraryCard.mock.calls[0][3]).toEqual({
+    expect(api.linkSessionItem.mock.calls[0][3]).toEqual({
       revision: 1,
-      key: 'card',
-      capture: 'capture',
       draft: 'draft',
       draftRevision: 7,
     });
@@ -578,5 +578,48 @@ describe('Session working state', () => {
     api.preparedRemovalImpact.mockReturnValue(of({ revision: 2, scenes: [] }));
     expect(await state.removeWithConfirmation('npc')).toBe(false);
     expect(state.error()).toContain('Reload');
+  });
+
+  it('C5 ignores late content and preserves local notes and selection', async () => {
+    const original = { ...session(), items: [{ id: 'a', title: 'old', notes: '' }] } as SessionData;
+    state.current.set(original);
+    state.selectedItem.set('a');
+    api.libraryContentStamp.mockReturnValue(of({ value: 'stamp' }));
+    const late = new Subject<unknown>();
+    const content = (title: string) => ({
+      ...session(), members: [{ id: 'a', card: 'c', state: 'CURRENT' }],
+      cards: { c: { fields: { title }, ready: true, issues: [], fitIssues: [] } },
+    });
+    api.currentSessionContent.mockReturnValueOnce(late).mockReturnValueOnce(of(content('new')));
+    const first = state.refreshContent();
+    await Promise.resolve();
+    state.current.set({ ...original, items: [{ ...original.items[0], notes: 'local' }] });
+    await state.refreshContent();
+    late.next(content('late'));
+    await first;
+    expect(state.display()?.items[0]).toMatchObject({ title: 'new', notes: 'local' });
+    expect(state.selectedItem()).toBe('a');
+    expect(state.current()?.items[0].title).toBe('old');
+    await state.refreshContent(false);
+    expect(api.currentSessionContent).toHaveBeenCalledTimes(2);
+  });
+
+  it('C6 preserves local notes on remote removal and discards older session responses', async () => {
+    const saved = { ...session(), items: [{ id: 'a', title: 'original', notes: '' }] } as SessionData;
+    state.current.set(saved);
+    state.selectedItem.set('a');
+    api.libraryContentStamp.mockReturnValue(of({ value: 'deleted' }));
+    api.currentSessionContent.mockReturnValue(of({ ...session(), revision: 2, members: [] }));
+    state.edit({ notes: 'local' });
+    await state.refreshContent();
+    expect(state.current()?.notes).toBe('local');
+    expect(state.selectedItem()).toBe('a');
+    expect(state.contentError()).toContain('Finish local edits');
+    state.clear();
+    state.current.set(saved);
+    await state.refreshContent();
+    expect(state.current()?.items).toEqual([]);
+    expect(state.current()?.revision).toBe(2);
+    expect(state.selectedItem()).toBeNull();
   });
 });

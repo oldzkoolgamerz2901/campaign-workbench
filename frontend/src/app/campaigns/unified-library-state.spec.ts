@@ -116,6 +116,34 @@ describe('Unified Library destinations and representation safety', () => {
     expect(state.document()).toBeNull();
     expect(state.query()).toBe('');
   });
+  it('excludes selected reload through the catalogue phase of refresh and vice versa', async () => {
+    await state.bind('campaign', '');
+    await state.open(entry);
+    state.stale.set(true);
+    const catalogueResult = new Subject<{ capture: string; entries: LibraryEntry[] }>();
+    sources.refreshLibrary.mockReturnValue(of({}));
+    api.listLibraryCards.mockClear().mockReturnValueOnce(catalogueResult);
+    const refresh = state.refresh();
+    await Promise.resolve();
+    expect(state.loading()).toBe(true);
+    await state.reopen();
+    expect(api.listLibraryCards).toHaveBeenCalledTimes(1);
+    const updated = { capture: 'updated', entries: [{ ...entry, draft: 'draft', revision: 2 }] };
+    api.listLibraryCards.mockReturnValue(of(updated));
+    catalogueResult.next(updated);
+    await refresh;
+    expect(state.stale()).toBe(true);
+
+    const reopen = state.reopen();
+    await state.refresh();
+    expect(sources.refreshLibrary).toHaveBeenCalledTimes(1);
+    await reopen;
+    expect(state.documentCapture()).toBe('updated');
+    expect(state.document()?.entry?.revision).toBe(2);
+    expect(state.stale()).toBe(false);
+    expect(state.error()).toBe('');
+  });
+
   it('reads the exact Draft ID/revision and capture, with Document selected first', async () => {
     await state.bind('campaign', '');
     state.mode.set('card');
@@ -310,7 +338,7 @@ describe('Unified Library destinations and representation safety', () => {
           state: committed && e.key === scene.key ? 'ALREADY_PREPARED' : 'READY',
           matches:
             committed && e.key === scene.key
-              ? [{ item: 'scene-item', updateAvailable: false, canUpdate: false }]
+              ? [{ item: 'scene-item' }]
               : [],
         })),
       }),

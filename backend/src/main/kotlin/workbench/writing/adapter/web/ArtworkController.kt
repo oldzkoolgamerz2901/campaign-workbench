@@ -47,13 +47,18 @@ class ArtworkController(private val writing: WritingService, private val artwork
             val bytes = metadata.inputStream.use { it.readNBytes(10 * 1024 * 1024 + 1) }; require(bytes.size <= 10 * 1024 * 1024)
             val tree = mapper.reader().with(tools.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes)
-            require(tree.isObject && tree.properties().map { it.key }.toSet() == setOf("revision", "fields", "imageAction") + (if (tree.has("detailsImageAction")) setOf("detailsImageAction") else emptySet()))
+            require(tree.isObject && tree.properties().map { it.key }.toSet() == setOf("revision", "fields", "imageAction") + (if (tree.has("detailsImageAction")) setOf("detailsImageAction") else emptySet()) +
+                (if (tree.has("confirmation")) setOf("confirmation") else emptySet()))
+            require(!tree.hasNonNull("confirmation") || tree.path("confirmation").isString)
             require(tree.path("revision").isIntegralNumber && tree.path("revision").canConvertToLong() && tree.path("revision").longValue() >= 0)
             val fields = tree.path("fields")
             val strings = setOf("title", "type", "status", "summary", "body", "path") +
                 (if (fields.has("backText")) setOf("backText") else emptySet()) +
                 (if (fields.has("quote")) setOf("quote") else emptySet())
-            require(fields.isObject && fields.properties().map { it.key }.toSet() == strings + "tags")
+            val stats = fields.path("stats")
+            val expectedFields = strings + "tags" + (if (fields.has("stats")) setOf("stats") else emptySet())
+            require(fields.isObject && fields.properties().map { it.key }.toSet() == expectedFields)
+            require(stats.isMissingNode || stats.isNull || stats.isObject)
             require(strings.all { fields.path(it).isString } && fields.path("tags").isArray && fields.path("tags").all { it.isString })
             require(tree.path("imageAction").isString && (!tree.has("detailsImageAction") || tree.path("detailsImageAction").isString))
             val command = mapper.readerFor(SaveDraft::class.java).with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).readValue<SaveDraft>(bytes)

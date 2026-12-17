@@ -93,6 +93,7 @@ describe('Writing working edits', () => {
     listDrafts: vi.fn(),
     openDraft: vi.fn(),
     createDraft: vi.fn(),
+    getEnemyStats: vi.fn(),
     saveDraft: vi.fn(),
     replaceDraftArtwork: vi.fn(),
     replaceDraftDetailsImage: vi.fn(),
@@ -130,6 +131,69 @@ describe('Writing working edits', () => {
     state.deactivate();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+  it('C2 refreshes the cached card but never overwrites newer or pending edits', () => {
+    const imported = { ...draft(), revision: 1, fields: { ...draft().fields, title: 'Imported' } };
+    state.acceptMarkdownUpdate(imported, 0);
+    expect(state.current()).toEqual(imported);
+    expect(state.drafts()[0]).toEqual(imported);
+    state.acceptMarkdownUpdate(draft(), 0);
+    expect(state.current()).toEqual(imported);
+    state.edit({ title: 'Unsaved' });
+    state.acceptMarkdownUpdate({ ...imported, revision: 2 }, 1);
+    expect(state.current()?.fields.title).toBe('Unsaved');
+    expect(state.drafts()[0].fields.title).toBe('Unsaved');
+    expect(state.status()).toBe('dirty');
+  });
+  const enemy = { id: 'goblins--goblin-minion', name: 'Goblin Minion' };
+  it('EN-03 creates a populated NPC without requesting a template', async () => {
+    api.createDraft.mockReturnValue(of(draft()));
+    expect(await state.create('npc', false, enemy.id)).toBe(true);
+    expect(api.createDraft.mock.calls[0][1]).toEqual({ type: 'npc', template: false, enemyId: enemy.id });
+  });
+  it('EN-04 EN-05 edits only stats and requires confirmation for replacement', async () => {
+    const before = state.current()!.fields;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    api.getEnemyStats.mockReturnValue(of({ ac: '12' }));
+    await state.loadEnemyStats(enemy);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(state.current()?.fields).toEqual({ ...before, stats: { ac: '12' } });
+    expect(state.status()).toBe('dirty');
+    await state.loadEnemyStats(enemy);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(api.getEnemyStats).toHaveBeenCalledOnce();
+    state.edit({ type: 'scene' });
+    await state.loadEnemyStats(enemy);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(api.getEnemyStats).toHaveBeenCalledOnce();
+  });
+  it('EN-04 ignores late stats after an edit or a change of draft', async () => {
+    const pending = new Subject<{ ac: string }>();
+    api.getEnemyStats.mockReturnValue(pending);
+    const loading = state.loadEnemyStats(enemy);
+    state.edit({ stats: { ac: '20' } });
+    pending.next({ ac: '12' });
+    await loading;
+    expect(state.current()?.fields.stats?.ac).toBe('20');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const again = state.loadEnemyStats(enemy);
+    api.saveDraft.mockReturnValue(of({ ...state.current(), revision: 1 }));
+    api.openDraft.mockReturnValue(of({ ...draft(), id: 'another' }));
+    await state.open('another');
+    pending.next({ ac: '13' });
+    await again;
+    expect(state.current()?.id).toBe('another');
+    expect(state.current()?.fields.stats).toBeUndefined();
+  });
+  it('EN-12 retains working stats when a confirmed replacement fails', async () => {
+    state.edit({ stats: { hp: '9' }, title: 'Local edit' });
+    const before = state.current();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api.getEnemyStats.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 404 })));
+    await state.loadEnemyStats(enemy);
+    expect(state.current()).toBe(before);
+    expect(state.notice()).toContain('Stats unchanged');
+    expect(state.loadingStats()).toBe(false);
   });
   it('CD4 serializes both image uploads and retains a newer Details selection and text during acknowledgement', async () => {
     vi.spyOn(URL, 'createObjectURL').mockImplementation((file) => `blob:${(file as File).name}`);
@@ -492,6 +556,29 @@ describe('Writing working edits', () => {
     expect(state.inspection()).toBeNull();
     expect(state.exportError()).toBe('Targets changed');
     expect(state.current()?.id).toBe('draft-a');
+  });
+  it('C6 never retries a changed impact silently or drops edits on cancellation', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false);
+    const review = new HttpErrorResponse({ status: 409, error: {
+      code: 'preparation.confirm-change', detail: 'Remove Harbour links?', confirmation: 'review',
+    } });
+    api.deleteDraft.mockReturnValue(throwError(() => review));
+    state.edit({ body: 'local text' });
+    expect(await state.deleteCurrent()).toBe(false);
+    expect(confirm).toHaveBeenLastCalledWith('Remove Harbour links?');
+    expect(state.current()?.fields.body).toBe('local text');
+    expect(api.deleteDraft).toHaveBeenCalledTimes(1);
+    confirm.mockReturnValue(true);
+    api.deleteDraft.mockReturnValueOnce(throwError(() => review)).mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({status: 409, error: {
+        code: 'preparation.changed-impact', detail: 'Review again',
+      }})),
+    );
+    expect(await state.deleteCurrent()).toBe(false);
+    expect(api.deleteDraft).toHaveBeenCalledTimes(3);
+    expect(api.deleteDraft).toHaveBeenLastCalledWith('a', 'draft-a', 0, 'review');
+    expect(state.current()?.fields.body).toBe('local text');
+    expect(state.conflict()).toBe(false);
   });
   it('cancels named deletion without flushing or changing working edits', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

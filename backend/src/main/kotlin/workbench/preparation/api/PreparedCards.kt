@@ -12,7 +12,14 @@ data class PreparedCardContent(val title: String = "", val type: String = "", va
 /** Identity evidence only: excludes source bodies, authored originals, notes and document links. */
 data class PreparedCardProvenance(val campaign: UUID, val session: UUID, val item: UUID, val capture: UUID?,
     val path: String, val section: String?, val documentHash: String, val contentHash: String, val kind: String,
-    val draft: UUID?, val card: UUID?, val revision: Long?, val approval: UUID?)
+    val draft: UUID?, val card: UUID?, val revision: Long?, val approval: UUID?,
+    val libraryCard: UUID? = null)
+data class PreparedImageIdentity(val hash: String, val derivatives: Map<ImageVariant, String> = emptyMap())
+data class PreparedShareSource(val item: UUID, val card: UUID?, val draft: UUID?, val visible: PreparedCardContent,
+    val artwork: PreparedImageIdentity?, val detailsImage: PreparedImageIdentity?, val available: Boolean)
+
 interface PreparedCards {
+    fun shareSources(campaign: UUID, session: UUID): Either<Failure, List<PreparedShareSource>>
+    fun shareImage(campaign: UUID, session: UUID, item: UUID, hash: String, details: Boolean): Either<Failure, ImageDerivative>
     fun card(campaign: UUID, session: UUID, item: UUID): Either<Failure, PreparedCard>
 }

@@ -102,8 +102,8 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     await expect(page.getByRole('button', { name: 'Open empty pile Empty' })).toBeVisible();
     await page.getByRole('button', { name: 'Share Harbour guide', exact: true }).click();
     const share = page.getByRole('dialog', { name: 'Share card', exact: true });
-    await share.getByLabel('Mode', { exact: true }).selectOption('INVENTORY');
-    await share.getByLabel('Group destination').selectOption('new');
+    await share.getByRole('radio', { name: /^Inventory/ }).check();
+    await share.getByLabel('Group pile').selectOption('new');
     await expect(share.getByRole('button', { name: 'Confirm sharing' })).toBeDisabled();
     await share.getByLabel('New pile name').fill('Found');
     for (const size of [
@@ -352,7 +352,12 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     await expect(tablet.getByRole('region', { name: 'Equipment', exact: true })).toBeVisible({
       timeout: 10000,
     });
-    await tablet.getByLabel('Actions for pile Equipment').click();
+    const equipmentActions = tablet.getByLabel('Actions for pile Equipment');
+    await equipmentActions.click();
+    await tablet.getByRole('button', { name: 'Delete pile', exact: true }).click();
+    await personal.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(equipmentActions).toBeFocused();
+    await equipmentActions.click();
     await tablet.getByRole('button', { name: 'Delete pile', exact: true }).click();
     await personal.getByRole('button', { name: 'Confirm pile deletion' }).click();
     await expect(tablet.locator('.tray .entry')).toHaveCount(1);
@@ -375,6 +380,105 @@ test('G3.4 organization, atomic distribution, local cover browsing and stable re
     await request.post('/api/gateway/disable', { data: {} }).catch(() => {});
     await context.close();
     await secondContext.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('C13 Share and player menus dismiss without consuming the next interaction', async ({
+  page,
+  request,
+  browser,
+}) => {
+  page.setDefaultTimeout(6000);
+  const root = await mkdtemp(join(tmpdir(), 'sharing-action-menus-'));
+  const touch = await browser.newContext({ hasTouch: true, viewport: { width: 900, height: 1000 } });
+  try {
+    const { campaign, session } = await seed(request, root);
+    const prefix = `/api/campaigns/${campaign}/sharing`;
+    const player = await (
+      await request.post(`${prefix}/players`, { data: { displayName: 'Mira' } })
+    ).json();
+    await request.post(`${prefix}/players`, { data: { displayName: 'Finn' } });
+    await page.goto(`/share?campaign=${campaign}&session=${session}`);
+    const filters = page.getByText('Collection filters', { exact: true });
+    const addPile = async (target: typeof page, name: string) => {
+      await target.getByRole('button', { name: 'New pile', exact: true }).click();
+      const editor = target.getByRole('dialog', { name: 'Organize collection' });
+      await editor.getByLabel('Pile name').fill(name);
+      await editor.getByRole('button', { name: 'Save organization' }).click();
+      await expect(target.getByLabel('Actions for pile ' + name)).toBeVisible();
+    };
+    await addPile(page, 'Group finds');
+    const groupActions = page.getByLabel('Actions for pile Group finds');
+    await groupActions.click();
+    await expect(page.getByRole('button', { name: 'Delete pile' })).toBeVisible();
+    await filters.click();
+    await expect(page.getByRole('searchbox', { name: 'Find shared card' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete pile' })).toBeHidden();
+    await groupActions.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(groupActions).toBeFocused();
+    await expect(page.getByRole('searchbox', { name: 'Find shared card' })).toBeVisible();
+
+    await groupActions.click();
+    await page.getByRole('button', { name: /^Players \(/ }).click();
+    const players = page.getByRole('dialog', { name: 'Players', exact: true });
+    const mira = players.getByLabel('Manage Mira', { exact: true });
+    const finn = players.getByLabel('Manage Finn', { exact: true });
+    await mira.press('Enter');
+    await finn.click();
+    await expect(players.getByRole('button', { name: 'Rename', exact: true })).toHaveCount(1);
+    await expect(mira.locator('..')).not.toHaveAttribute('open', '');
+    await page.keyboard.press('Escape');
+    await expect(finn).toBeFocused();
+    await expect(players).toBeVisible();
+    await mira.click();
+    await players.getByRole('button', { name: 'Rename', exact: true }).click();
+    const nameDialog = page.getByRole('dialog', { name: 'Rename player', exact: true });
+    await expect(nameDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(mira).toBeFocused();
+    await expect(players.getByRole('button', { name: 'Rename', exact: true })).toBeHidden();
+    await players.getByRole('button', { name: 'Close players' }).click();
+
+    const gateway = await (await request.post('/api/gateway/enable', { data: {} })).json();
+    const pairing = await request.post(`${prefix}/players/${player.id}/pairing`, { data: {} });
+    expect(pairing.ok(), await pairing.text()).toBe(true);
+    const invite = await pairing.json();
+    const tablet = await touch.newPage();
+    tablet.setDefaultTimeout(6000);
+    await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
+    await expect(tablet.getByText('Playing as Mira', { exact: true })).toBeVisible();
+    await tablet.getByRole('button', { name: /^My Cards/ }).tap();
+    await addPile(tablet, 'Finds');
+    await addPile(tablet, 'Equipment');
+
+    const finds = tablet.getByLabel('Actions for pile Finds');
+    const equipment = tablet.getByLabel('Actions for pile Equipment');
+    const first = tablet.getByRole('region', { name: 'Finds', exact: true });
+    const second = tablet.getByRole('region', { name: 'Equipment', exact: true });
+    await finds.tap();
+    await expect(first.getByRole('button', { name: 'Delete pile' })).toBeVisible();
+    await equipment.tap();
+    await expect(first.getByRole('button', { name: 'Delete pile' })).toBeHidden();
+    await expect(second.getByRole('button', { name: 'Delete pile' })).toBeVisible();
+    await equipment.tap();
+    await expect(second.getByRole('button', { name: 'Delete pile' })).toBeHidden();
+    await finds.tap();
+    await tablet.getByText('Collection filters', { exact: true }).tap();
+    await expect(tablet.getByRole('searchbox', { name: 'Find shared card' })).toBeVisible();
+    await expect(first.getByRole('button', { name: 'Delete pile' })).toBeHidden();
+    await equipment.press('Enter');
+    await tablet.keyboard.press('Escape');
+    await expect(equipment).toBeFocused();
+    await expect(second.getByRole('button', { name: 'Delete pile' })).toBeHidden();
+    await finds.tap();
+    await first.getByRole('button', { name: 'Delete pile' }).tap();
+    await expect(first).toHaveCount(0);
+    await expect(tablet.getByRole('searchbox', { name: 'Find shared card' })).toBeVisible();
+  } finally {
+    await request.post('/api/gateway/disable', { data: {} }).catch(() => {});
+    await touch.close();
     await rm(root, { recursive: true, force: true });
   }
 });

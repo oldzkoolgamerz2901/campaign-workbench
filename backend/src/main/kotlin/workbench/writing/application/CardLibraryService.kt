@@ -13,7 +13,7 @@ import java.util.UUID
 class CardLibraryService(
     private val campaigns: Campaigns, private val sources: Sources, private val authoring: Authoring,
     private val drafts: DraftStore, private val associations: SourceAssociationStore,
-    private val exports: ExportStore, private val tx: Transactions, private val layouts: CardLayoutCalculator
+    private val exports: ExportStore, private val tx: Transactions, private val layouts: CardLayoutCalculator, private val changes: CardConsequences
 ) : CardLibraries {
     private data class View(val entry: LibraryEntry, val sources: List<CatalogueSource>, val draft: Draft?, val preview: DraftPreview?)
     private data class Snapshot(val capture: UUID?, val views: List<View>)
@@ -49,7 +49,15 @@ class CardLibraryService(
     private fun key(card: UUID?, path: String) = card?.let { "card:$it" } ?: "source:$path"
     private fun conflict() = Failure.Conflict("writing.identity-conflict", "Conflicting Source/card identities require explicit resolution before editing or preparing this card.")
 
-    private fun snapshot(campaign: UUID): Either<Failure, Snapshot> = either {
+    private val synchronization = MarkdownComparison(authoring, associations, exports)
+
+    private data class Identity(
+        val key: String, val sources: List<CatalogueSource>, val draft: Draft?,
+        val binding: SourceAssociationData?, val conflicts: List<String>
+    )
+    private data class Identities(val capture: UUID?, val rows: List<Identity>)
+
+    private fun identities(campaign: UUID, remember: Boolean): Either<Failure, Identities> = either {
         campaigns.configuration(campaign).bind()
         val captured = sources.catalogue(campaign).bind()
         val bindings = associations.list(campaign).toMutableList()
@@ -62,7 +70,8 @@ class CardLibraryService(
         val pathClaims = relocated.groupBy { it.path }
         relocated.forEachIndexed { index, binding ->
             if (binding != bindings[index] && pathClaims[binding.path]?.size == 1) {
-                associations.put(campaign, binding); bindings[index] = binding
+                if (remember) associations.put(campaign, binding)
+                bindings[index] = binding
             }
         }
         val bindingsByPath = bindings.groupBy { it.path }
@@ -92,19 +101,45 @@ class CardLibraryService(
                 if (bindings.size >= 10000) mark(k, "Source association evidence exceeds the campaign limit.")
                 else {
                     val binding = SourceAssociationData(d.card, source.path, source.declaredId, captured.capture!!, source.hash)
-                    associations.put(campaign, binding); bindings.add(binding); bindingsByCard[d.card] = binding
+                    if (remember) associations.put(campaign, binding)
+                    bindings.add(binding); bindingsByCard[d.card] = binding
                 }
             }
         }
-        val views = (grouped.keys + draftGroups.keys).map { k ->
+        val rows = (grouped.keys + draftGroups.keys).map { k ->
             val material = grouped[k].orEmpty()
             val d = draftGroups[k]?.singleOrNull()
             val binding = (d?.card ?: material.firstOrNull()?.declaredId)?.let { bindingsByCard[it] }
                 ?: material.firstOrNull()?.let { bindingsByPath[it.path]?.singleOrNull() }
-            val encoded = d?.let { authoring.encode(AuthoredDocument(it.card, it.title, it.type, it.status, it.tags, it.summary, it.body, it.backText, it.encoding, it.quote), it.origin?.retainedEnvelope.orEmpty()) }
+            Identity(k, material, d, binding, conflicts[k].orEmpty().toList())
+        }
+        Identities(captured.capture, rows)
+    }
+
+    private data class Assessment(val layout: CardLayout, val issues: List<String>, val ready: Boolean)
+
+    private fun assess(draft: Draft, document: EncodedAuthoring, conflicts: List<String>): Assessment {
+        val classification = document.preview.classification
+        val issues = buildList {
+            addAll(conflicts)
+            addAll(document.errors)
+            addAll(exportPathErrors(draft.path))
+            if (document.markdown.toByteArray().size > 2 * 1024 * 1024) add("Markdown exceeds 2 MiB.")
+            classification.issues.filter { it.severity == "error" }.forEach { add(it.message) }
+        }.distinct()
+        val metadata = classification.metadata
+        val input = metadata?.layoutInput() ?: with(draft) { CardLayoutInput(title, type, summary, tags, backText, quote) }
+        val layout = layouts.layout(input.copy(stats = draft.stats?.layoutStats()))
+        return Assessment(layout, issues, issues.isEmpty() && metadata?.purpose == "session" && layout.front.fits)
+    }
+
+    private fun snapshot(campaign: UUID): Either<Failure, Snapshot> = either {
+        val captured = identities(campaign, remember = true).bind()
+        val baselines = associations.baselines(campaign)
+        val views = captured.rows.map { (k, material, d, binding, issues) ->
+            val encoded = d?.let(::encoded)
             val baseClassification = encoded?.preview?.classification ?: material.first().document.classification
             val logical = d?.card ?: material.firstOrNull()?.declaredId ?: binding?.card
-            val issues = conflicts[k].orEmpty().toList()
             val classification = baseClassification.copy(issues = baseClassification.issues + issues.map { ClassificationIssue("writing.identity-conflict", "id", it) })
             val sourceStates = material.map { source ->
                 val baseline = binding?.hash
@@ -115,21 +150,64 @@ class CardLibraryService(
                     baseline != null || exported.isNotEmpty() -> "changed"
                     else -> "available"
                 }
-                LibrarySourceState(source.path, captured.capture, source.declaredId, state, source.hash)
-            }.ifEmpty { binding?.let { listOf(LibrarySourceState(it.path, null, it.declaredId, if (issues.isEmpty()) "unavailable" else "conflict", null)) }.orEmpty() }
+                val syncState = when {
+                    issues.isNotEmpty() -> MarkdownSyncState.CONFLICT
+                    d == null -> MarkdownSyncState.NEW
+                    else -> synchronization.compare(d, source, binding, baselines[d.card]) { exported }
+                }
+                LibrarySourceState(source.path, captured.capture, source.declaredId, state, source.hash, syncState,
+                    syncState == MarkdownSyncState.MARKDOWN_CHANGED && d != null && synchronization.safeUpdate(d, source))
+            }.ifEmpty {
+                binding?.let {
+                    val missing = issues.isEmpty()
+                    listOf(LibrarySourceState(it.path, null, it.declaredId, if (missing) "unavailable" else "conflict",
+                        null, if (missing) MarkdownSyncState.FILE_MISSING else MarkdownSyncState.CONFLICT))
+                }.orEmpty()
+            }
             val title = d?.title?.takeIf { it.isNotBlank() } ?: d?.path ?: classification.metadata?.title ?: material.first().path
             val metadata = classification.metadata
-            val layout = layouts.layout((metadata?.layoutInput() ?: CardLayoutInput(d?.title ?: metadata?.title.orEmpty(), d?.type ?: metadata?.type.orEmpty(), d?.summary ?: metadata?.summary.orEmpty(), d?.tags ?: metadata?.tags.orEmpty(), d?.backText ?: metadata?.backText.orEmpty(), d?.quote ?: metadata?.quote.orEmpty())).copy(stats = d?.stats?.layoutStats()))
+            val assessment = d?.let { assess(it, encoded!!, issues) }
+            val layout = assessment?.layout ?: layouts.layout(metadata?.layoutInput() ?: CardLayoutInput(title, "", "", emptyList()))
             val fitIssues = layout.front.issues + layout.back.issues
-            val ready = layout.front.fits && issues.isEmpty() && classification.metadata?.purpose == "session" && classification.issues.none { it.severity == "error" } &&
-                if (d == null) material.singleOrNull()?.let { source ->
+            val ready = assessment?.ready ?: (layout.front.fits && issues.isEmpty() && metadata?.purpose == "session" &&
+                classification.issues.none { it.severity == "error" } && material.singleOrNull()?.let { source ->
                     source.raw.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024 && exportPathErrors(source.path).isEmpty() && authoring.decode(source.raw).errors.isEmpty()
-                } == true else encoded!!.errors.isEmpty() && exportPathErrors(d.path).isEmpty() && encoded.markdown.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024
+                } == true)
             View(LibraryEntry(k, logical, d?.id, d?.revision, title, classification, d?.image, sourceStates, issues, ready, fitIssues, d?.detailsImage, d?.stats), material, d,
                 encoded?.let { DraftPreview(it.preview, exportPathErrors(d.path), capture = captured.capture, layout = layout) })
         }.sortedWith(compareBy({ it.entry.title.lowercase(java.util.Locale.ROOT) }, { it.entry.key }))
         Snapshot(captured.capture, views)
     }
+
+    // One campaign read for the whole membership. Never move associations or acknowledge
+    // synchronization while reading a session. Link targets may be outside the session.
+    override fun contentStamp(campaign: UUID): Either<Failure, ContentStamp> = tx.run { either {
+        campaigns.configuration(campaign).bind()
+        ContentStamp(drafts.contentStamp(campaign))
+    } }
+
+    override fun currentCards(campaign: UUID, cards: Set<UUID>): Either<Failure, CurrentCards> = tx.run { either {
+        val catalogue = identities(campaign, remember = false).bind()
+        val documents = catalogue.rows.mapNotNull { it.draft }.associate { it.id to encoded(it) }
+        val targets = catalogue.rows.map { row ->
+            val d = row.draft
+            val paths = row.sources.map { it.path } + listOfNotNull(row.binding?.path, d?.path)
+            AuthoredLinkTarget(row.key, paths.toSet(),
+                d?.let { documents.getValue(it.id).markdown } ?: row.sources.firstOrNull()?.raw.orEmpty(),
+                d?.id, d?.revision, row.conflicts.isNotEmpty())
+        }
+        val resolver = authoring.linkResolver(targets)
+        val resolved = catalogue.rows.mapNotNull { row ->
+            val d = row.draft ?: return@mapNotNull null
+            if (d.card !in cards) return@mapNotNull null
+            val document = documents.getValue(d.id)
+            val (layout, issues, ready) = assess(d, document, row.conflicts)
+            d.card to CurrentCard(d.card, d.id, d.revision, draftData(d).fields, d.image, d.detailsImage,
+                ready, issues, layout.front.issues + layout.back.issues, document.preview.anchors,
+                resolver.resolve(d.path, document.markdown, d.id))
+        }.toMap()
+        CurrentCards(catalogue.capture, resolved)
+    } }
 
     override fun list(campaign: UUID, query: String, filter: SourceFilter): Either<Failure, CardLibrary> = tx.run { either {
         val view = snapshot(campaign).bind()
@@ -174,7 +252,7 @@ class CardLibraryService(
             }
         }
         ensure(item.draft?.id == draft && item.draft?.revision == revision) {
-            Failure.Conflict("writing.stale-revision", "Draft identity or saved revision changed. Reload the catalogue before reading.")
+            Failure.Conflict("writing.stale-revision", "The card changed. Reload the catalogue before reading.")
         }
         val selected = if (sourcePath == null) item.sources.singleOrNull() else
             ensureNotNull(item.sources.find { it.path == sourcePath }) { Failure.NotFound("writing.library-not-found", "Choose a Source belonging to this card.") }
@@ -211,6 +289,61 @@ class CardLibraryService(
             }.distinctBy { it.entry?.key ?: it.destination }
     }
 
+    private fun reviewed(campaign: UUID, selection: MarkdownSelection, bulk: Boolean = false): Either<Failure, Pair<Draft, CatalogueSource>> = either {
+        val catalogue = snapshot(campaign).bind()
+        val stale = Failure.Conflict("writing.stale-markdown", "The card or captured file changed. Reload and review it again.")
+        ensure(catalogue.capture == selection.capture) { stale }
+        val view = ensureNotNull(catalogue.views.singleOrNull { it.draft?.id == selection.draft }) { stale }
+        val draft = ensureNotNull(view.draft) { stale }
+        ensure(draft.card == selection.card && draft.revision == selection.revision) { stale }
+        ensure(view.entry.conflicts.isEmpty()) { conflict() }
+        val source = ensureNotNull(view.sources.singleOrNull { it.path == selection.path }) { stale }
+        val state = view.entry.sources.single().syncState
+        ensure(state.name == selection.syncState && state in setOf(MarkdownSyncState.MARKDOWN_CHANGED,
+            MarkdownSyncState.BOTH_CHANGED, MarkdownSyncState.REVIEW_REQUIRED)) { stale }
+        ensure(!bulk || view.entry.sources.single().safeUpdate) {
+            Failure.Conflict("writing.review-required", "Review this card individually before updating.")
+        }
+        draft to source
+    }
+
+    override fun reviewMarkdown(campaign: UUID, selection: MarkdownSelection) = tx.run { either {
+        val (draft, source) = reviewed(campaign, selection).bind()
+        synchronization.review(draft, source).bind()
+    } }
+
+    override fun decideMarkdown(campaign: UUID, decision: MarkdownDecision) = applyDecision(campaign, decision, false)
+
+    // No outer transaction. A rejected selection must not roll back its neighbours.
+    override fun updateMarkdown(campaign: UUID, batch: MarkdownBatch) = either {
+        val selections = batch.selections
+        ensure(selections.size in 1..10 && selections.distinctBy { it.draft }.size == selections.size) {
+            Failure.Invalid("writing.markdown-batch", "Select one to ten distinct cards per request.")
+        }
+        MarkdownResults(selections.map { selection ->
+            applyDecision(campaign, MarkdownDecision(selection, MarkdownChoice.UPDATE), true).fold(
+                { MarkdownOutcome(selection.draft, null, it.message) },
+                { MarkdownOutcome(selection.draft, it, null) }
+            )
+        })
+    }
+
+    internal fun protect(draft: Draft, target: String?, confirmation: String?) =
+        if (target == null || draft.type == "scene" && target != "scene" || confirmation != null)
+            changes.apply(CardChange(draft.campaign, draft.card, draft.id, draft.revision, draft.title, target, drafts.titles(draft.campaign)), confirmation)
+        else Either.Right(Unit)
+
+    private fun applyDecision(campaign: UUID, decision: MarkdownDecision, bulk: Boolean) = tx.run { either {
+        val (draft, source) = reviewed(campaign, decision.selection, bulk).bind()
+        if (decision.choice == MarkdownChoice.UPDATE) {
+            val target = synchronization.review(draft, source).bind().incoming.type
+            protect(draft, target, decision.confirmation).bind()
+        }
+        val result = synchronization.decide(draft, source, decision.choice).bind()
+        if (decision.choice == MarkdownChoice.UPDATE) drafts.put(result)
+        draftData(result)
+    } }
+
     override fun editSource(campaign: UUID, request: EditLibrarySource): Either<Failure, DraftData> = tx.run { either {
         val view = snapshot(campaign).bind()
         ensure(view.capture == request.capture) { Failure.Conflict("sources.capture-replaced", "Captured library changed. Reload before editing.") }
@@ -222,15 +355,16 @@ class CardLibraryService(
         ensure(decoded.errors.isEmpty() && selected.raw.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024 && decoded.retainedEnvelope.toByteArray(Charsets.UTF_8).size <= 65536) {
             Failure.Invalid("writing.source-invalid", "Source cannot be copied safely or exceeds retained-source limits. Original remains readable.")
         }
-        ensure(drafts.list(campaign).size < 1000) { Failure.Invalid("writing.draft-limit", "Campaign has reached the 1,000 Draft limit.") }
+        ensure(drafts.list(campaign).size < 1000) { Failure.Invalid("writing.draft-limit", "Campaign has reached the 1,000 card limit.") }
         val bindings = associations.list(campaign)
         val card = item.entry.card ?: UUID.randomUUID()
         ensure(bindings.any { it.card == card } || bindings.size < 10000) { Failure.Invalid("writing.association-limit", "Campaign has reached the 10,000 Source association limit.") }
         val origin = DraftOrigin(campaign, request.capture, selected.path, selected.declaredId, selected.raw, selected.hash, decoded.retainedEnvelope, decoded.issues, 3)
-        val draft = Draft(UUID.randomUUID(), campaign, card, 0, decoded.title, decoded.type, "draft", decoded.tags, decoded.summary, decoded.body, selected.path, origin, backText = decoded.backText, quote = decoded.quote, encoding = 3)
+        val draft = Draft(UUID.randomUUID(), campaign, card, 0, decoded.title, decoded.type, decoded.status ?: "draft", decoded.tags, decoded.summary, decoded.body, selected.path, origin, backText = decoded.backText, quote = decoded.quote, encoding = 3)
         ensure(withinWorkingLimits(draftData(draft).fields)) { Failure.Invalid("writing.source-invalid", "Source exceeds working field limits.") }
         drafts.put(draft)
         associations.put(campaign, SourceAssociationData(card, selected.path, selected.declaredId, request.capture, selected.hash))
+        synchronization.recordImport(draft, decoded)
         draftData(draft)
     } }
 }

@@ -15,6 +15,8 @@ class SharingConfiguration {
     @Bean fun organizationService(campaigns: Campaigns, identity: workbench.sharing.api.PlayerAccess, cards: SharedCardStore, piles: PileStore, tx: Transactions) = OrganizationService(campaigns,identity,cards,piles,tx)
     @Bean fun cardLifecycleService(campaigns: Campaigns, identity: workbench.sharing.api.PlayerAccess, players: SharingStore, cards: SharedCardStore, tx: Transactions, clock: SharingClock, piles: PileStore) = CardLifecycleService(campaigns,identity,players,cards,tx,clock,piles)
     @Bean fun distributionService(campaigns: Campaigns, prepared: workbench.preparation.api.PreparedCards, players: SharingStore, cards: SharedCardStore, tx: Transactions, clock: SharingClock, piles: PileStore) = DistributionService(campaigns,prepared,players,cards,tx,clock,piles)
+    @Bean fun copyUpdateService(campaigns: Campaigns, writing: workbench.writing.api.SessionDrafts, players: SharingStore,
+        cards: SharedCardStore, tx: Transactions) = CopyUpdateService(campaigns, writing, players, cards, tx)
     @Bean fun collectionService(identity: workbench.sharing.api.PlayerAccess, cards: SharedCardStore, tx: Transactions, layouts: workbench.sources.api.CardLayoutCalculator, piles: PileStore) = CollectionService(identity,cards,tx,layouts,piles)
     @Bean fun sharingClock() = SharingClock { Instant.now() }
     @Bean fun deviceSecrets(): DeviceSecrets = RandomDeviceSecrets()

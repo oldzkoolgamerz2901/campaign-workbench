@@ -2,68 +2,42 @@
 
 ## Purpose and authority
 
-Select an appropriate approach for the owner's request before proposing substantial work. This document chooses **what kind of work and techniques are useful**; `.agents/development-workflow.md` remains authoritative for development phases, approvals, scope, and execution. A selected skill or workflow never grants permission to enter a phase, create files, delegate work, or implement changes.
-
-Start by understanding the requested outcome, existing project decisions, and the active conversational authorization. Propose a bounded approach when consequential choices remain. Ask the owner to resolve ambiguous scope or intended outcomes; do not invent execution permission.
+Choose a workstream and techniques before substantive work. The [development workflow](development-workflow.md#purpose-and-authority) governs phases, approvals, scope, and execution. This guide and the skills it points to grant no authority to enter a phase, edit files, delegate, or implement.
 
 ## Workstreams and intended outcomes
 
-- **Development:** Deliver or change software. Classify the primary request as **greenfield** (establish a new application or subsystem), **feature/change** (extend existing behavior), or **issue/fix** (diagnose and correct a defect). A request may have secondary characteristics such as UX, security, performance, or infrastructure.
-- **Research:** Establish knowledge from sources and evidence. Deliver cited findings, uncertainty, and implications; no software delivery is implied.
-- **Design:** Explore a user experience, visual direction, interaction, or conceptual solution. Deliver options, rationale, and an approved design direction; implementation is not implied.
+| Workstream | Select when | Start with |
+| --- | --- | --- |
+| Development | Deliver or change software or its harness. | Classify as **greenfield** for a new app or subsystem, **feature/change** for changed behavior, or **issue/fix** for a defect. Read the [current phase contract](development-workflow.md#phase-contracts). |
+| Research | Establish knowledge from sources. | Agree on the question and deliver cited findings, uncertainties, and implications. |
+| Design | Explore a visual direction, interaction, or concept. | Agree on the design question and deliver options and rationale for owner approval. |
 
-Research and Design can be standalone outcomes or explicitly authorized inputs to Development. Do not infer that a design request permits prototype code or that a research request permits repository writes. When a development request needs external knowledge or UX exploration, propose the dependency and its deliverable before invoking a specialized workflow.
+Research and Design may be standalone or authorized inputs to Development. If Development needs one of them, propose the dependency and its deliverable before starting it. Standalone approval covers the agreed deliverable. A prototype requires explicit authorization. A later request for software delivery needs current development phase and scope approval.
 
 ## Decision domains
 
-Identify **unresolved consequential decisions**, not a mandatory checklist:
-
-| Domain | Typical question |
-| --- | --- |
-| Product discovery | Who is this for, and what problem matters? |
-| Functional requirements | What observable behavior and acceptance criteria are required? |
-| Technology | Which stack or external dependency is justified? |
-| Architecture and domain | What owns the behavior, and what concepts or boundaries apply? |
-| UX and visual design | How should the experience behave and appear? |
-| Content and evidence | What claims, sources, or content are trustworthy? |
-| Quality and operations | What reliability, security, performance, accessibility, and operational constraints matter? |
-
-Typical emphasis: greenfield often needs product, requirements, technology, architecture, and quality decisions; features emphasize changed behavior and existing boundaries; issues emphasize reproduction, root cause, and expected behavior. Research emphasizes evidence and content; Design emphasizes UX and the relevant requirements. These are **defaults, not automatic phase skips or skill invocations**.
+Identify only consequential unknowns. For greenfield work, check user goals, behavior, technology, architecture, and quality. For changes, focus on affected behavior and ownership. For defects, establish reproduction, cause, and expected behavior. Research emphasizes source quality. Design emphasizes interactions and relevant requirements. Bring unresolved owner decisions forward and investigate accessible facts first.
 
 ## Select techniques by uncertainty
 
-- **Investigate** when facts can be established from code, tests, documentation, or other accessible evidence. For defects, reproduce and trace the cause before proposing corrections. Ordinary code investigation does not require a separate Research workstream.
-- **Implement efficiently** when an approved change involves costly integration or browser checks: use [efficient-implementation](skills/efficient-implementation/SKILL.md) to reduce rework within the existing phases.
-- **Grill** when meaningful decisions require the owner's preferences or trade-off judgments. Use `grilling` (or explicit `grill-me`) for bounded, consequential questions; avoid interviewing about settled facts, trivial implementation details, or unrelated domains.
-- **Model the domain** when terminology, invariants, or responsibility boundaries are unclear. Use `domain-modeling`; combine it with `grill-with-docs` when both domain decisions and approved documentation are in scope. Reuse existing project documents and approval rules.
-- **Research** when reliable external knowledge, primary sources, or substantive content investigation is needed. Use `research` within authorized scope; its output is evidence, not permission to act on recommendations.
-- **Prototype** when a concrete logic/state or UX question cannot be answered confidently by discussion alone. Use `prototype` only after authorization for a bounded, isolated, disposable code experiment. Production integration requires its own approved development increment.
-- **Synthesize** accepted requirements and decisions into existing project documents using the authorized phase deliverable. `to-spec` is not selected by default: its issue-tracker and labeling assumptions do not currently match this repository.
+| Need | Technique |
+| --- | --- |
+| Existing behavior or defect cause | Inspect code, docs, and tests directly. Reproduce and trace defects in the authorized phase. |
+| Consequential owner choices | Use [grilling](skills/grilling/SKILL.md) for a bounded decision. |
+| Unclear terminology, invariants, or ownership | Use [domain modeling](skills/domain-modeling/SKILL.md). Combine with `grill-with-docs` when approved documentation and domain decisions are both in scope. |
+| External knowledge or evidence | Use [research](skills/research/SKILL.md) within authorized scope. |
+| A specific state, logic, or UX uncertainty | Use [prototype](skills/prototype/SKILL.md) only for an authorized, bounded, isolated, disposable experiment. Production integration requires an approved development increment. |
+| Costly integration or browser checks | Use [efficient implementation](skills/efficient-implementation/SKILL.md) for an approved change. |
+| Accepted decisions need a durable record | Use the [existing project documents](development-workflow.md#durable-decisions-and-session-context). Skip the default `to-spec` route because its tracker and labels do not match this repository. |
 
-Prefer direct investigation or a concise recommendation when no specialized skill adds meaningful value. Skill availability does not create a reason to invoke it. Specialized agents and parallel delegation are optional execution mechanisms, never prerequisites or independent authorities.
+Use specialized skills and parallel delegation only where they add value and are authorized.
 
 ## Propose the route; preserve phase gates
 
-At the start of substantive work, briefly declare the selected workstream/request type, active development phase when applicable, and specialized skills being used (or **none**). Include the immediate next action. Keep this to one or two lines. This is an announcement, **not** an additional approval gate: do not wait for confirmation unless the selection is ambiguous, exceeds authorization, or requires an existing phase approval. A declared skill is not proof of invocation; evaluate actual behavior separately.
+In one or two lines, state the intended outcome, workstream and request type, active phase if applicable, skills used or none, and next authorized action. Include consequential unknowns or dependencies when they affect the next step.
 
-At the start of substantive work, communicate as needed:
-1. The **intended outcome** and primary workstream/request type, with any important secondary characteristics.
-2. The **known facts** and unresolved decision domains.
-3. The **next authorized step**, its deliverable, and any technique or specialized work proposed.
-4. Dependencies, approvals, or scope decisions needed before proceeding.
-
-Keep this proportionate: a straightforward issue does not need a lengthy classification report. Never treat classification as authorization to perform the proposed route.
-
-For Development, use the six phase contracts in `.agents/development-workflow.md`. Relevant phases may be skipped only with the owner's explicit approval as specified there. Research-only or Design-only work is not automatically a software delivery task: agree on the standalone outcome and scope, then present its deliverable for review. If the owner subsequently requests software delivery, enter the development workflow with fresh phase and scope authorization. Do not use a standalone label to bypass relevant development gates.
-
-## Examples
-
-- **New application:** Identify product goals and constraints; propose focused requirements and technology/architecture decisions. Do not pick a stack or start coding without the applicable approvals.
-- **Small feature in an existing app:** Inspect the affected behavior and architecture. Clarify only changed requirements and consequential design choices; propose a reviewable increment.
-- **Bug report:** Reproduce, inspect logs/tests/code, and identify root cause. Ask about intended behavior only if genuinely ambiguous. Present the proposed fix and seek the applicable phase approvals.
-- **Scientific content question:** Use Research to produce sourced findings and uncertainty. No code or automatic documentation changes.
-- **New timeline interaction:** Explore user goals and UX alternatives; propose a prototype only if a specific unresolved question warrants one and the owner authorizes the experiment.
+Proceed within the authorized scope after announcing the route. Pause for material ambiguity, missing permission, or a [phase gate](development-workflow.md#phase-contracts).
 
 ## Completion and evaluation
 
-A good selection is proportional to the task, names consequential uncertainty, reuses accepted decisions, chooses skills for concrete value, and stops at the current authorization boundary. Validate this behavior in fresh sessions for greenfield, feature, issue, research, and design requests. Record unnecessary interviews, premature implementation, unauthorized file writes, and incorrectly omitted approvals as failures.
+For harness evaluation, use fresh sessions spanning greenfield, feature, defect, research, and design requests. Look for unnecessary interviews, premature implementation, unauthorized writes, and missed approvals. Evaluate actual skill use and decisions.

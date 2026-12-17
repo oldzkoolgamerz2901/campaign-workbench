@@ -1,0 +1,87 @@
+<div class="section-title">
+  <h2>Prepared session cards</h2>
+  <div class="filters">
+    <label>Find card
+      <input type="text" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Search titles" />
+    </label>
+    <label>Card type
+      <select [ngModel]="type()" (ngModelChange)="type.set($event)">
+        <option value="">All types</option>
+        @if (type() && !types().includes(type())) {
+          <option [value]="type()" disabled>{{ type() }} (no cards)</option>
+        }
+        @for (option of types(); track option) { <option [value]="option">{{ option }}</option> }
+      </select>
+    </label>
+    <span role="status">{{ visibleItems().length }} of {{ items().length }} cards</span>
+    <button matButton type="button" [disabled]="!title() && !type()" (click)="clear()">Clear</button>
+  </div>
+</div>
+<div class="source-tray" cdkScrollable cdkDropList [cdkDropListSortingDisabled]="true">
+  @for (item of visibleItems(); track item.id) {
+    @let card = item.visible;
+    <div
+      class="source-entry"
+      [sharingDrag]="{ kind: 'source', id: item.id }"
+      [dragDisabled]="!item.available || dragDisabled()"
+    >
+      <playing-card
+        [title]="card.title"
+        [type]="card.type"
+        [summary]="card.summary"
+        [quote]="card.quote ?? ''"
+        [tags]="card.tags"
+        [backText]="card.backText" [stats]="card.stats ?? null"
+        [artwork]="artwork()(item)"
+        [detailsImage]="artwork()(item, true)"
+        [context]="item.id"
+        [documentAvailable]="false"
+      />
+      <button
+        matButton
+        type="button"
+        [disabled]="busy() || !item.available"
+        (mousedown)="$event.stopPropagation()"
+        (touchstart)="$event.stopPropagation()"
+        (click)="share.emit(item)"
+      >
+        Share {{ card.title }}
+      </button>
+      @if (item.total) {
+        <details class="copy-status" (pointerdown)="$event.stopPropagation()">
+          <summary>
+            {{ item.total }} {{ item.total === 1 ? 'copy' : 'copies' }}
+            @if (item.outdated) { · {{ item.outdated }} outdated }
+          </summary>
+          <ul>
+            @for (recipient of item.recipients; track recipient.recipient) {
+              <li>
+                {{ recipientName()(recipient.recipient) }} · {{ recipient.total }}
+                @if (recipient.outdated) { · {{ recipient.outdated }} outdated }
+                <ul>
+                  @for (copy of recipient.copies; track copy.id) {
+                    <li>
+                      {{ copy.title }} ({{ copy.mode === 'INVENTORY' ? 'Inventory' : 'Handout' }}) ·
+                      {{ copy.status === 'OUTDATED' ? 'Outdated' : copy.status === 'CURRENT' ? 'Current' : 'Status unknown' }}
+                    </li>
+                  }
+                </ul>
+              </li>
+            }
+          </ul>
+          @if (item.outdated) {
+            <button type="button" [disabled]="dragDisabled()" (click)="reviewCopies.emit(item)">
+              Review outdated copies
+            </button>
+          }
+        </details>
+      }
+    </div>
+  } @empty {
+    @if (title() || type()) {
+      <p>No matching cards. <button matButton type="button" (click)="clear()">Reset filters</button></p>
+    } @else {
+      <p>{{ session() ? 'No prepared cards in this session.' : 'Choose a prepared session above to see its cards.' }}</p>
+    }
+  }
+</div>

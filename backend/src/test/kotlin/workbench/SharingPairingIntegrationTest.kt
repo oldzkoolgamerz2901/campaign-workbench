@@ -141,14 +141,14 @@ class SharingPairingIntegrationTest : StringSpec({
         val p=player(); val invite=invitation(p.id)
         val store=context!!.getBean(SharingStore::class.java)
         val failing=object : SharingStore by store {
-            override fun put(device: PairedDevice) { store.put(device); error("Simulated post-insert failure") }
+            override fun insert(device: PairedDevice) { store.insert(device); error("Simulated post-insert failure") }
         }
         val app=SharingService(context!!.getBean(Campaigns::class.java),failing,context!!.getBean(Transactions::class.java),clock(),context!!.getBean(DeviceSecrets::class.java),Duration.ofMinutes(5))
         shouldThrow<IllegalStateException> { app.redeem(a,invite.token) }
         service().devices(a,p.id).getOrNull()!!.devices.size shouldBe 0
         service().redeem(a,invite.token).isRight() shouldBe true
     }
-    "deactivation blocks every device but reactivation preserves valid credentials; revocation is permanent and scoped" {
+    "deactivation blocks every device but reactivation preserves valid credentials; device deletion is permanent and scoped" {
         val p=player(); val one=pair(p.id); val two=pair(p.id)
         service().activate(a,p.id,false)
         (service().identify(a,one.credential).swap().getOrNull() is Failure.Forbidden) shouldBe true
@@ -156,9 +156,19 @@ class SharingPairingIntegrationTest : StringSpec({
         service().devices(a,p.id).getOrNull()!!.devices.size shouldBe 2
         service().activate(a,p.id,true)
         service().identify(a,one.credential).isRight() shouldBe true
-        service().revoke(b,one.identity.device).isLeft() shouldBe true
-        service().revoke(a,one.identity.device).isRight() shouldBe true
-        service().revoke(a,one.identity.device).isRight() shouldBe true
+        val store = context!!.getBean(SharingStore::class.java)
+        val hash = requireNotNull(context!!.getBean(DeviceSecrets::class.java).hash(one.credential))
+        val staleDevice = requireNotNull(store.credential(a, hash))
+        service().deleteDevice(b,p.id,one.identity.device).isLeft() shouldBe true
+        service().deleteDevice(a,player().id,one.identity.device).isLeft() shouldBe true
+        service().deleteDevice(a,p.id,one.identity.device).getOrNull()!!.devices.map { it.id } shouldBe listOf(two.identity.device)
+        service().deleteDevice(a,p.id,one.identity.device).isLeft() shouldBe true
+        store.touch(staleDevice, clock().now()) shouldBe false
+        context!!.getBean(org.springframework.jdbc.core.JdbcTemplate::class.java).queryForObject(
+            "SELECT count(*) FROM sharing.device WHERE id=?", Long::class.java, one.identity.device) shouldBe 0L
+        val fresh = pair(p.id)
+        (fresh.identity.device != one.identity.device) shouldBe true
+        service().identify(a,fresh.credential).isRight() shouldBe true
         service().identify(a,one.credential).isLeft() shouldBe true
         service().identify(a,two.credential).isRight() shouldBe true
         service().activate(a,p.id,false); service().activate(a,p.id,true)
@@ -191,7 +201,7 @@ class SharingPairingIntegrationTest : StringSpec({
         gateway().select(a); gateway().enable()
         http(gateway().status().port!!,"/player-api/me",auth="Bearer ${result.credential}").statusCode() shouldBe 200
     }
-    "private management HTTP exposes no hashes and LAN cannot issue or revoke pairings" {
+    "private management HTTP exposes no hashes and LAN cannot issue or delete devices" {
         val response=http(dm(),"/api/campaigns/$a/sharing/players","POST","{\"displayName\":\"HTTP player\"}")
         response.statusCode() shouldBe 200
         val mapper=context!!.getBean(ObjectMapper::class.java)
@@ -204,8 +214,8 @@ class SharingPairingIntegrationTest : StringSpec({
         http(dm(),"/api/campaigns/$a/sharing/players/${p.id}/active","PUT","{\"active\":false}").statusCode() shouldBe 200
         http(gateway().status().port!!,"/player-api/me",auth="Bearer ${device.credential}").statusCode() shouldBe 403
         http(dm(),"/api/campaigns/$a/sharing/players/${p.id}/active","PUT","{\"active\":true}").statusCode() shouldBe 200
-        http(gateway().status().port!!,"/api/campaigns/$a/sharing/devices/${device.identity.device}/revoke","POST").statusCode() shouldBe 404
-        http(dm(),"/api/campaigns/$a/sharing/devices/${device.identity.device}/revoke","POST").statusCode() shouldBe 200
+        http(gateway().status().port!!,"/api/campaigns/$a/sharing/players/${p.id}/devices/${device.identity.device}","DELETE").statusCode() shouldBe 404
+        http(dm(),"/api/campaigns/$a/sharing/players/${p.id}/devices/${device.identity.device}","DELETE").statusCode() shouldBe 200
         http(gateway().status().port!!,"/player-api/me",auth="Bearer ${device.credential}").statusCode() shouldBe 401
         val list=http(dm(),"/api/campaigns/$a/sharing/players/${p.id}/devices")
         list.statusCode() shouldBe 200
@@ -235,14 +245,14 @@ class SharingPairingIntegrationTest : StringSpec({
             gateway().status().enabled shouldBe false
         } finally { release.countDown(); clock().beforeNow=null; pool.shutdownNow() }
     }
-    "rename and roster counts preserve credentials and exclude revoked devices even for inactive players" {
+    "rename and roster counts preserve credentials and refresh after device deletion even for inactive players" {
         val p=player(); val one=pair(p.id); val two=pair(p.id)
         service().rename(a,p.id,RenameCampaignPlayer("New name")).isRight() shouldBe true
         service().identify(a,one.credential).getOrNull()!!.displayName shouldBe "New name"
         service().players(a).getOrNull()!!.players.single { it.id==p.id }.pairedDevices shouldBe 2
         service().activate(a,p.id,false)
         service().players(a).getOrNull()!!.players.single { it.id==p.id }.pairedDevices shouldBe 2
-        service().revoke(a,two.identity.device)
+        service().deleteDevice(a,p.id,two.identity.device)
         service().players(a).getOrNull()!!.players.single { it.id==p.id }.pairedDevices shouldBe 1
         service().rename(b,p.id,RenameCampaignPlayer("Wrong")).isLeft() shouldBe true
         service().rename(a,p.id,RenameCampaignPlayer(" ")).isLeft() shouldBe true
@@ -277,7 +287,10 @@ class SharingPairingIntegrationTest : StringSpec({
     }
     "devices persist across backend restart while gateway returns to disabled" {
         val p=player(); val device=pair(p.id); val revoked=pair(p.id)
-        service().revoke(a,revoked.identity.device)
+        context!!.getBean(org.springframework.jdbc.core.JdbcTemplate::class.java).update(
+            "UPDATE sharing.device SET revoked_at=now() WHERE id=?", revoked.identity.device)
+        service().devices(a,p.id).getOrNull()!!.devices.map { it.id } shouldBe listOf(device.identity.device)
+        service().players(a).getOrNull()!!.players.single { it.id==p.id }.pairedDevices shouldBe 1
         context!!.close(); context=start()
         gateway().status().enabled shouldBe false
         gateway().select(a); gateway().enable().isRight() shouldBe true

@@ -42,11 +42,11 @@ class WritingRecoveryIntegrationTest : StringSpec({
         val saved = writing.save(campaign, fork.id, SaveDraft(0, fork.fields.copy(title = "Recovered scene", path = "scene.md", body = "# Scene\n[local](#scene)"))).getOrNull()!!
         val report = exports.inspect(campaign, saved.id, InspectExport(saved.revision, capture)).getOrNull()!!
         val exported = exports.create(campaign, saved.id, CreateExport(saved.revision, capture, report.fingerprint, true)).getOrNull()!!
-        val retained = c.getBean(SessionDrafts::class.java).retain(campaign, saved.id, saved.revision).getOrNull()!!
+        val retained = HistoricalApprovals(c).retain(campaign, saved.id, saved.revision).getOrNull()!!
         val incomplete = writing.create(campaign, CreateDraft("npc", false)).getOrNull()!!
         val orphan = writing.create(campaign, CreateDraft("npc", false)).getOrNull()!!
         val orphanSaved = writing.save(campaign, orphan.id, SaveDraft(0, orphan.fields.copy(title = "Retained only"))).getOrNull()!!
-        c.getBean(SessionDrafts::class.java).retain(campaign, orphan.id, 1).isRight() shouldBe true
+        HistoricalApprovals(c).retain(campaign, orphan.id, 1).isRight() shouldBe true
         jdbc.update("DELETE FROM writing.draft WHERE id = ?", orphan.id)
         val changed = writing.save(campaign, saved.id, SaveDraft(saved.revision, saved.fields.copy(body = "# Later\nCurrent body"))).getOrNull()!!
         val bytes = recovery.backup(campaign).getOrNull()!!
@@ -94,7 +94,7 @@ class WritingRecoveryIntegrationTest : StringSpec({
         (copiedAgain.id != copy.id) shouldBe true
         val savedCopy = writing.save(other, copy.id, SaveDraft(0, copy.fields.copy(summary = "Resumed"))).getOrNull()!!
         savedCopy.recovery shouldBe copy.recovery
-        c.getBean(SessionDrafts::class.java).retain(other, savedCopy.id, 1).isRight() shouldBe true
+        HistoricalApprovals(c).retain(other, savedCopy.id, 1).isRight() shouldBe true
         // Recovery provenance also survives another backup/restore generation.
         recovery.restore(recovery.backup(other).getOrNull()!!).isRight() shouldBe true
         context!!.close(); context = start()

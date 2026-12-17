@@ -31,6 +31,9 @@ import { CampaignControls } from './campaign-controls';
 import { LibraryState } from './library-state';
 import { LibraryFiltersControl, LIBRARY_FILTER_STATE } from './library-filters';
 import { UnifiedLibraryState } from './unified-library-state';
+import { MarkdownReviewDialog } from './markdown-review';
+import { MarkdownUpdates } from './markdown-updates';
+import { markdownStatus } from './markdown-status';
 import { LibraryAdventure } from './library-adventure';
 @Component({
   selector: 'unified-library',
@@ -47,6 +50,8 @@ import { LibraryAdventure } from './library-adventure';
     CampaignControls,
     LibraryFiltersControl,
     LibraryAdventure,
+    MarkdownReviewDialog,
+    MarkdownUpdates,
   ],
   providers: [{ provide: LIBRARY_FILTER_STATE, useExisting: UnifiedLibraryState }],
   templateUrl: './unified-library.html',
@@ -54,6 +59,7 @@ import { LibraryAdventure } from './library-adventure';
 })
 export class UnifiedLibrary implements OnDestroy {
   readonly state = inject(UnifiedLibraryState);
+  readonly markdownStatus = markdownStatus;
   readonly campaigns = inject(LibraryState);
   readonly research = inject(ResearchContext);
   readonly context = inject(NavigationContext);

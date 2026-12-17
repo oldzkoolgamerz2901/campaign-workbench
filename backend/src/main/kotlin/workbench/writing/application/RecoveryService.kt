@@ -71,7 +71,7 @@ class RecoveryService(private val campaigns: Campaigns, private val drafts: Draf
         val a = ensureNotNull(store.get(id)) { missing() }
         val d = ensureNotNull(a.drafts.find { it.id == request.draft }) { missing() }
         campaigns.configuration(request.campaign).bind()
-        ensure(drafts.list(request.campaign).size < 1000) { Failure.Invalid("writing.draft-limit", "Destination campaign has reached the 1,000 draft limit.") }
+        ensure(drafts.list(request.campaign).size < 1000) { Failure.Invalid("writing.draft-limit", "Destination campaign has reached the 1,000 card limit.") }
         val f = d.fields
         val origin = d.origin?.let { DraftOrigin(it.campaign, it.capture, it.path, it.card, it.raw, it.hash, it.retainedEnvelope, it.issues, it.interpretation) }
         val copied = Draft(UUID.randomUUID(), request.campaign, UUID.randomUUID(), 0, f.title, f.type, f.status, f.tags, f.summary, f.body, f.path, origin,

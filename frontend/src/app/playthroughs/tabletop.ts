@@ -16,6 +16,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { DragDropModule, CdkDragDrop, CDK_DRAG_CONFIG } from '@angular/cdk/drag-drop';
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { MatMenuModule } from '@angular/material/menu';
+import { MaterialActionMenu, NativeActionPopover } from '../shared/action-menu/action-menu';
 import { PreparedItemData, MoveCard, SceneMovement, PileData } from '../../api/generated';
 import { PreparedArtwork } from '../preparation/artwork-sources';
 import { PlayingCard } from '../shared/playing-card/playing-card';
@@ -31,6 +32,8 @@ type Pile = 'PILE_1' | 'PILE_2';
     PlayingCard,
     DragDropModule,
     MatMenuModule,
+    MaterialActionMenu,
+    NativeActionPopover,
     CdkScrollable,
   ],
   providers: [

@@ -17,6 +17,7 @@ import workbench.sources.api.SourceFilter
 import workbench.sources.application.SourceService
 import workbench.writing.api.*
 import workbench.writing.application.*
+import workbench.writing.domain.MarkdownSyncState.*
 import java.net.URI
 import java.net.http.*
 import java.nio.file.Files
@@ -43,6 +44,229 @@ class CardLibraryIntegrationTest : StringSpec({
     fun capture(campaign: UUID) = sources().refresh(campaign).getOrNull()!!.capture!!
     beforeSpec { database.start(); context = start() }
     afterSpec { context?.close(); database.stop(); root.toFile().deleteRecursively() }
+
+    fun selection(campaign: UUID): MarkdownSelection {
+        val catalog = library().list(campaign).getOrNull()!!
+        val entry = catalog.entries.single()
+        val source = entry.sources.single()
+        return MarkdownSelection(catalog.capture!!, source.path, entry.card!!, entry.draft!!,
+            entry.revision!!, source.syncState.name)
+    }
+
+    "C3 bulk updates isolate stale, conflicting and type-changing selections" {
+        val (campaign, path) = fresh("bulk")
+        val cards = List(5) { UUID.randomUUID() }
+        cards.forEachIndexed { i, id -> Files.writeString(path.resolve("$i.md"), raw(id)) }
+        val first = capture(campaign)
+        val drafts = cards.indices.map { library().editSource(campaign, EditLibrarySource(first, "$it.md")).getOrNull()!! }
+        fun local(i: Int) = writing().save(campaign, drafts[i].id,
+            SaveDraft(0, drafts[i].fields.copy(title = "Local"))).getOrNull()!!
+        local(2)
+        cards.forEachIndexed { i, id ->
+            val text = raw(id, "Incoming $i")
+            Files.writeString(path.resolve("$i.md"), if (i == 3) text.replace("type: npc", "type: location") else text)
+        }
+        val current = capture(campaign)
+        val entries = library().list(campaign).getOrNull()!!.entries.sortedBy { it.sources.single().path }
+        entries.map { it.sources.single().safeUpdate } shouldBe listOf(true, true, false, false, true)
+        val selections = entries.map {
+            val source = it.sources.single()
+            MarkdownSelection(current, source.path, it.card!!, it.draft!!, it.revision!!, source.syncState.name)
+        }
+        local(1)
+        fun saved() = drafts.map { writing().open(campaign, it.id).getOrNull()!! }
+        val before = saved()
+        library().updateMarkdown(campaign, MarkdownBatch(selections + selections.first())).isLeft() shouldBe true
+        val result = library().updateMarkdown(campaign, MarkdownBatch(selections)).getOrNull()!!
+        result.outcomes.map { it.problem == null } shouldBe listOf(true, false, false, false, true)
+        saved().subList(1, 4) shouldBe before.subList(1, 4)
+        saved().map { it.fields.title } shouldBe listOf("Incoming 0", "Local", "Local", "Original", "Incoming 4")
+        library().updateMarkdown(campaign, MarkdownBatch(selections)).getOrNull()!!.outcomes.all { it.saved == null } shouldBe true
+    }
+
+    "C2 review and update retain identity, original evidence, application fields and historical metadata" {
+        val (campaign, path) = fresh("update-card")
+        val file = path.resolve("npc.md")
+        val card = UUID.randomUUID()
+        Files.writeString(file, raw(card))
+        val draft = library().editSource(campaign, EditLibrarySource(capture(campaign), "npc.md")).getOrNull()!!
+        val fields = draft.fields.copy(summary = "Remove me", stats = DraftStats(hp = "17"))
+        writing().replaceImage(campaign, draft.id, SaveDraft(0, fields, "replace"),
+            ImageFixtures.png(10, 8).inputStream()).isRight() shouldBe true
+        val before = writing().replaceImage(campaign, draft.id, SaveDraft(1, fields, detailsImageAction = "replace"),
+            ImageFixtures.png(9, 7).inputStream(), true).getOrNull()!!
+        val incoming = raw(card, "Incoming", "# New body").replace("tags: [Harbour]",
+            "tags: [Sea, Ship]\n  quote: Welcome\n  backText: Secret").replace("type: npc", "type: location")
+        Files.writeString(file, incoming)
+        capture(campaign)
+        val selected = selection(campaign)
+        selected.syncState shouldBe "BOTH_CHANGED"
+        val review = library().reviewMarkdown(campaign, selected).getOrNull()!!
+        review.saved.summary shouldBe "Remove me"
+        review.incoming.summary shouldBe ""
+        writing().open(campaign, draft.id).getOrNull() shouldBe before
+        val command = MarkdownDecision(selected, MarkdownChoice.UPDATE)
+        val updated = library().decideMarkdown(campaign, command).getOrNull()!!
+        updated shouldBe before.copy(revision = 3, fields = fields.copy(title = "Incoming", type = "location",
+            tags = listOf("Sea", "Ship"), summary = "", quote = "Welcome", backText = "Secret", body = "# New body"))
+        selection(campaign).syncState shouldBe "SYNCHRONIZED"
+        library().decideMarkdown(campaign, command).isLeft() shouldBe true
+        Files.readString(file) shouldBe incoming
+        val portable = context!!.getBean(PortableWritingService::class.java)
+        val archive = portable.backup(campaign).getOrNull()!!.use { it.input().use { stream -> stream.readAllBytes() } }
+        portable.restore(archive.inputStream()).isRight() shouldBe true
+    }
+
+    "C2 keep persists independently, invalidates a competing review and detects the next external edit" {
+        val (campaign, path) = fresh("keep-card")
+        val file = path.resolve("npc.md")
+        val card = UUID.randomUUID()
+        Files.writeString(file, raw(card))
+        val draft = library().editSource(campaign, EditLibrarySource(capture(campaign), "npc.md")).getOrNull()!!
+        Files.writeString(file, raw(card, "External"))
+        capture(campaign)
+        val selected = selection(campaign)
+        val keep = MarkdownDecision(selected, MarkdownChoice.KEEP)
+        library().decideMarkdown(campaign, keep).getOrNull() shouldBe draft
+        library().decideMarkdown(campaign, keep.copy(choice = MarkdownChoice.UPDATE)).isLeft() shouldBe true
+        context!!.close()
+        context = start()
+        capture(campaign)
+        selection(campaign).syncState shouldBe "SYNCHRONIZED"
+        Files.writeString(file, raw(card, "Next"))
+        capture(campaign)
+        selection(campaign).syncState shouldBe "MARKDOWN_CHANGED"
+        writing().open(campaign, draft.id).getOrNull() shouldBe draft
+    }
+
+    "C2 rejects stale capture, saved changes, invalid files, wrong identity and campaign before mutating" {
+        val (campaign, path) = fresh("review-guards")
+        val file = path.resolve("npc.md")
+        val card = UUID.randomUUID()
+        Files.writeString(file, raw(card))
+        val draft = library().editSource(campaign, EditLibrarySource(capture(campaign), "npc.md")).getOrNull()!!
+        Files.writeString(file, raw(card, "External"))
+        capture(campaign)
+        val first = selection(campaign)
+        val command = MarkdownDecision(first, MarkdownChoice.UPDATE)
+        val (other, _) = fresh("other-review")
+        library().decideMarkdown(other, command).isLeft() shouldBe true
+        listOf(first.copy(path = "other.md"), first.copy(card = UUID.randomUUID()),
+            first.copy(draft = UUID.randomUUID())).forEach {
+            library().decideMarkdown(campaign, command.copy(selection = it)).isLeft() shouldBe true
+        }
+        capture(campaign)
+        library().decideMarkdown(campaign, command).isLeft() shouldBe true
+        val second = selection(campaign)
+        library().reviewMarkdown(campaign, second).isRight() shouldBe true
+        val saved = writing().save(campaign, draft.id, SaveDraft(0, draft.fields.copy(title = "Local"))).getOrNull()!!
+        library().decideMarkdown(campaign, command.copy(selection = second)).isLeft() shouldBe true
+        selection(campaign).syncState shouldBe "BOTH_CHANGED"
+        Files.writeString(file, raw(card).replace("schema: 1", "schema: 42"))
+        capture(campaign)
+        val invalid = selection(campaign)
+        library().reviewMarkdown(campaign, invalid).isLeft() shouldBe true
+        library().decideMarkdown(campaign, command.copy(selection = invalid)).isLeft() shouldBe true
+        writing().open(campaign, draft.id).getOrNull() shouldBe saved
+    }
+
+    "C1-01–10 refresh compares managed fields only and retains agreement across restart" {
+        val (campaign, path) = fresh("sync")
+        val card = UUID.randomUUID()
+        val file = path.resolve("npc.md")
+        fun state() = library().list(campaign).getOrNull()!!.entries.single().sources.single().syncState
+        Files.writeString(file, raw(card))
+        val version = capture(campaign)
+        state() shouldBe NEW
+        val draft = library().editSource(campaign, EditLibrarySource(version, "npc.md")).getOrNull()!!
+        state() shouldBe SYNCHRONIZED
+        val illustrated = writing().replaceImage(campaign, draft.id, SaveDraft(0, draft.fields, "replace"),
+            ImageFixtures.png(10, 8).inputStream()).getOrNull()!!
+        state() shouldBe SYNCHRONIZED
+        val details = writing().replaceImage(campaign, draft.id,
+            SaveDraft(illustrated.revision, illustrated.fields, detailsImageAction = "replace"),
+            ImageFixtures.png(9, 7).inputStream(), true).getOrNull()!!
+        state() shouldBe SYNCHRONIZED
+        val stats = writing().save(campaign, draft.id,
+            SaveDraft(details.revision, details.fields.copy(stats = DraftStats(hp = "17")))).getOrNull()!!
+        state() shouldBe SYNCHRONIZED
+        Files.writeString(file, raw(card, "Incoming"))
+        state() shouldBe SYNCHRONIZED
+        capture(campaign)
+        state() shouldBe MARKDOWN_CHANGED
+        writing().open(campaign, draft.id).getOrNull() shouldBe stats
+        val local = writing().save(campaign, draft.id,
+            SaveDraft(stats.revision, stats.fields.copy(title = "Local"))).getOrNull()!!
+        state() shouldBe BOTH_CHANGED
+        Files.writeString(file, raw(card, "Local"))
+        capture(campaign)
+        state() shouldBe SYNCHRONIZED
+        context!!.close()
+        context = start()
+        val moved = Files.move(file, path.resolve("moved.md"))
+        Files.writeString(moved, raw(card, "Next edit"))
+        capture(campaign)
+        state() shouldBe MARKDOWN_CHANGED
+        writing().open(campaign, draft.id).getOrNull() shouldBe local
+        Files.delete(moved)
+        capture(campaign)
+        state() shouldBe FILE_MISSING
+    }
+
+    "C1-11–15 a UUID alone cannot authorize an unknown baseline or cross campaign boundaries" {
+        val (campaign, path) = fresh("unknown")
+        val draft = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        val external = raw(draft.card, "External")
+        Files.writeString(path.resolve("card.md"), external)
+        capture(campaign)
+        fun states(id: UUID) = library().list(id).getOrNull()!!.entries.single().sources.map { it.syncState }
+        states(campaign) shouldBe listOf(REVIEW_REQUIRED)
+        states(campaign) shouldBe listOf(REVIEW_REQUIRED)
+        val (other, second) = fresh("independent")
+        Files.writeString(second.resolve("card.md"), external)
+        val version = capture(other)
+        states(other) shouldBe listOf(NEW)
+        library().editSource(other, EditLibrarySource(version, "card.md")).isRight() shouldBe true
+        states(other) shouldBe listOf(SYNCHRONIZED)
+        states(campaign) shouldBe listOf(REVIEW_REQUIRED)
+        Files.writeString(path.resolve("duplicate.md"), external)
+        capture(campaign)
+        states(campaign) shouldBe listOf(CONFLICT, CONFLICT)
+        writing().open(campaign, draft.id).getOrNull() shouldBe draft
+    }
+
+    "C1 legacy import baseline is reconstructed from retained origin even after both sides changed" {
+        val (campaign, path) = fresh("legacy-baseline")
+        val card = UUID.randomUUID()
+        val file = path.resolve("legacy.md")
+        Files.writeString(file, raw(card))
+        val draft = library().editSource(campaign, EditLibrarySource(capture(campaign), "legacy.md")).getOrNull()!!
+        writing().save(campaign, draft.id, SaveDraft(0, draft.fields.copy(title = "Local"))).isRight() shouldBe true
+        context!!.getBean(JdbcTemplate::class.java).update(
+            "UPDATE writing.source_association SET sync_version=NULL, sync_source=NULL, sync_card=NULL WHERE campaign=?", campaign)
+        Files.writeString(file, raw(card, "External"))
+        capture(campaign)
+        library().list(campaign).getOrNull()!!.entries.single().sources.single().syncState shouldBe BOTH_CHANGED
+    }
+
+    "legacy export evidence identifies the previous baseline when the file has since changed" {
+        val (campaign, path) = fresh("historic-export")
+        val draft = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        writing().save(campaign, draft.id, SaveDraft(0, draft.fields.copy(title = "Former", path = "npc.md"))).isRight() shouldBe true
+        val exports = context!!.getBean(WritingExportService::class.java)
+        val report = exports.inspect(campaign, draft.id, InspectExport(1, null)).getOrNull()!!
+        val artifact = exports.create(campaign, draft.id, CreateExport(1, null, report.fingerprint, true)).getOrNull()!!
+        val file = path.resolve("npc.md")
+        Files.writeString(file, artifact.report.markdown)
+        capture(campaign)
+        fun state() = library().list(campaign).getOrNull()!!.entries.single().sources.single().syncState
+        state() shouldBe SYNCHRONIZED
+        context!!.getBean(JdbcTemplate::class.java).update(
+            "UPDATE writing.source_association SET sync_version=NULL, sync_source=NULL, sync_card=NULL WHERE campaign=?", campaign)
+        Files.writeString(file, artifact.report.markdown.replace("Former", "Incoming"))
+        capture(campaign)
+        state() shouldBe MARKDOWN_CHANGED
+    }
 
     "Adventure choices use effective unified identities and whole Scene targets" {
         val (campaign, path) = fresh("adventure-choices")
@@ -87,6 +311,7 @@ class CardLibraryIntegrationTest : StringSpec({
         val changed = writing().save(campaign, d.id, SaveDraft(0, d.fields.copy(title = "Draft title", body = "# Draft\nDraftOnly", tags = listOf("Custom"), summary = "Authored summary"))).getOrNull()!!
         val illustrated = writing().replaceImage(campaign, d.id, SaveDraft(changed.revision, changed.fields, "replace"), ImageFixtures.png(10, 8).inputStream()).getOrNull()!!
         val entry = library().list(campaign).getOrNull()!!.entries.single()
+        entry.sources.single().syncState shouldBe CARD_CHANGED
         entry.title shouldBe "Draft title"
         entry.image shouldBe illustrated.image
         entry.sources.single().state shouldBe "current"
@@ -127,6 +352,7 @@ class CardLibraryIntegrationTest : StringSpec({
         capture(campaign)
         val entry = library().list(campaign).getOrNull()!!.entries.single()
         entry.sources.single().state shouldBe "current"
+        entry.sources.single().syncState shouldBe SYNCHRONIZED
         entry.draft shouldBe d.id
         context!!.getBean(SourceAssociationStore::class.java).list(campaign).single().card shouldBe d.card
         Files.delete(path.resolve("scene.md")); capture(campaign)
@@ -134,7 +360,7 @@ class CardLibraryIntegrationTest : StringSpec({
         Files.writeString(path.resolve("scene.md"), artifact.report.markdown)
         val restoredCapture = capture(campaign)
         library().editSource(campaign, EditLibrarySource(restoredCapture, "scene.md")).getOrNull() shouldBe saved
-        val approved = context!!.getBean(SessionDrafts::class.java).retain(campaign, d.id, 1).getOrNull()!!
+        val approved = HistoricalApprovals(context!!).retain(campaign, d.id, 1).getOrNull()!!
         writing().delete(campaign, d.id, 1).isRight() shouldBe true
         library().list(campaign).getOrNull()!!.entries.single().draft shouldBe null
         val recreated = library().editSource(campaign, EditLibrarySource(restoredCapture, "scene.md")).getOrNull()!!
@@ -355,7 +581,7 @@ class CardLibraryIntegrationTest : StringSpec({
         }
         val response = request("?query=Original&types=npc&tags=HARBOUR")
         response.statusCode() shouldBe 200
-        mapper.readValue(response.body(), CardLibrary::class.java).entries.size shouldBe 1
+        mapper.readValue(response.body(), CardLibrary::class.java).entries.single().sources.single().syncState shouldBe NEW
         request("/edit-source", EditLibrarySource(version, "one.md")).statusCode() shouldBe 200
         val entry = library().list(campaign).getOrNull()!!.entries.single()
         request("/document?key=${entry.key}&capture=$version&draft=${entry.draft}&revision=0").statusCode() shouldBe 200

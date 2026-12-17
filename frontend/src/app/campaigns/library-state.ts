@@ -22,7 +22,7 @@ const playFilters = (): LibraryFilters => ({
   types: [],
   tags: [],
   purposes: ['session'],
-  statuses: ['current'],
+  statuses: [],
   unclassified: false,
   issues: false,
 });

@@ -45,7 +45,8 @@ class MarkdownAuthoring(private val markdown: CommonmarkMarkdown) : Authoring {
         if (extraFields.isNotEmpty()) extras["workbench"] = extraFields
         return DecodedAuthoring(!root.containsKey("workbench"), raw.substring(front.bodyStart), if (extras.isEmpty() || errors.isNotEmpty()) "" else dump(extras),
             fields["title"] as? String ?: "", fields["type"] as? String ?: "", (tags as? List<*>)?.filterIsInstance<String>() ?: emptyList(),
-            fields["summary"] as? String ?: "", front.classification.issues.map { it.message }, errors, front.declaredId, if (interpretation >= 2) fields["backText"] as? String ?: "" else "", if (interpretation >= 3) fields["quote"] as? String ?: "" else "")
+            fields["summary"] as? String ?: "", front.classification.issues.map { it.message }, errors, front.declaredId, if (interpretation >= 2) fields["backText"] as? String ?: "" else "", if (interpretation >= 3) fields["quote"] as? String ?: "" else "",
+            (fields["status"] as? String)?.takeIf { it in setOf("draft", "current", "superseded") })
     }
     override fun encode(input: AuthoredDocument, retainedEnvelope: String): EncodedAuthoring {
         require(input.interpretation in 1..3)
@@ -92,29 +93,33 @@ class MarkdownAuthoring(private val markdown: CommonmarkMarkdown) : Authoring {
             sources.map { (path, raw) -> AuthoredLinkTarget("source:$path", setOf(path), raw) } +
                 drafts.map { AuthoredLinkTarget("draft:${it.id}", setOf(it.path), "---\nworkbench: {}\n---\n${it.body}", it.id, it.revision) }, own)
 
-    override fun resolvedLinks(path: String, markdown: String, targets: List<AuthoredLinkTarget>, own: java.util.UUID): List<CheckedLink> {
-        val parsedBody = this.markdown.parse(markdown)
-        val parsedTargets = targets.associate { it.key to this.markdown.parse(it.markdown) }
-        return parsedBody.links.map { link ->
-            val d = linkDestination(path, link.destination)
-            fun result(kind: String, warning: String? = null, section: String? = null, target: AuthoredLinkTarget? = null) =
-                CheckedLink(link.key, link.destination, kind, d.path, d.anchor, section, d.external, target?.draft, target?.revision, warning)
-            when {
-                !d.valid -> result("unsupported", "Unsupported or unsafe link: ${link.destination}")
-                d.external != null -> result("external")
-                d.local -> if (d.anchor == null || d.anchor in parsedBody.anchors) result("local", section = d.anchor?.let { parsedBody.anchors[it] })
-                    else result("missing-anchor", "Missing local heading: ${d.anchor}")
-                else -> {
-                    val candidates = targets.filter { d.path in it.paths }.distinctBy { it.key }
-                    val target = candidates.singleOrNull()
-                    when {
-                        candidates.size > 1 || target?.conflict == true -> result("ambiguous", "Several Library identities claim ${d.path}, or the linked card has an identity conflict.")
-                        target == null -> result("missing-document", "Missing document: ${d.path}.")
-                        else -> {
-                            val parsed = parsedTargets.getValue(target.key)
-                            if (d.anchor != null && d.anchor !in parsed.anchors) result("missing-anchor", "Missing heading ${d.anchor} in the effective document at ${d.path}.", target = target)
-                            else result(if (target.draft == null) "source" else if (target.draft == own) "self" else "draft",
-                                section = d.anchor?.let { parsed.anchors[it] }, target = target)
+    override fun linkResolver(targets: List<AuthoredLinkTarget>): AuthoredLinkResolver {
+        val byPath = targets.flatMap { target -> target.paths.map { it to target } }
+            .groupBy({ it.first }, { it.second }).mapValues { (_, values) -> values.distinctBy { it.key } }
+        val targetAnchors = mutableMapOf<String, Map<String, String>>()
+        return AuthoredLinkResolver { path, raw, own ->
+            val parsedBody = markdown.parse(raw)
+            parsedBody.links.map { link ->
+                val d = linkDestination(path, link.destination)
+                fun result(kind: String, warning: String? = null, section: String? = null, target: AuthoredLinkTarget? = null) =
+                    CheckedLink(link.key, link.destination, kind, d.path, d.anchor, section, d.external, target?.draft, target?.revision, warning)
+                when {
+                    !d.valid -> result("unsupported", "Unsupported or unsafe link: ${link.destination}")
+                    d.external != null -> result("external")
+                    d.local -> if (d.anchor == null || d.anchor in parsedBody.anchors) result("local", section = d.anchor?.let { parsedBody.anchors[it] })
+                        else result("missing-anchor", "Missing local heading: ${d.anchor}")
+                    else -> {
+                        val candidates = byPath[d.path].orEmpty()
+                        val target = candidates.singleOrNull()
+                        when {
+                            candidates.size > 1 || target?.conflict == true -> result("ambiguous", "Several Library identities claim ${d.path}, or the linked card has an identity conflict.")
+                            target == null -> result("missing-document", "Missing document: ${d.path}.")
+                            else -> {
+                                val anchors = targetAnchors.getOrPut(target.key) { markdown.parse(target.markdown).anchors }
+                                if (d.anchor != null && d.anchor !in anchors) result("missing-anchor", "Missing heading ${d.anchor} in the effective document at ${d.path}.", target = target)
+                                else result(if (target.draft == null) "source" else if (target.draft == own) "self" else "draft",
+                                    section = d.anchor?.let { anchors[it] }, target = target)
+                            }
                         }
                     }
                 }

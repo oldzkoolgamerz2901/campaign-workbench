@@ -35,8 +35,7 @@ import { UnifiedLibraryState } from './unified-library-state';
       @if (expanded()) {
         <section aria-label="Adventure material chooser">
           <p>
-            Select complete cards. Heading links add the whole Scene. Existing prepared versions
-            stay frozen.
+            Select complete cards. Heading links add the whole Scene. Cards already in the session keep their positions and notes.
           </p>
           @for (choice of choices(); track $index; let i = $index) {
             <label

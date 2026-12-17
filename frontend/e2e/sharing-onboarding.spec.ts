@@ -48,12 +48,19 @@ async function seed(request: APIRequestContext, root: string) {
   session = (await add.json()).session;
   return { campaign: campaign.id, session: session.id };
 }
-async function enable(page: Page) {
-  await page.getByRole('button', { name: 'Enable sharing', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Disable sharing', exact: true })).toBeVisible();
+async function openPlayers(page: Page) {
+  await page.getByRole('button', { name: /^Players \(\d+\)$/ }).click();
+  return page.getByRole('dialog', { name: 'Players', exact: true });
 }
 
-test('Share QR pairs real player browser, reconnects, tracks rename/activity/revocation and protects assets', async ({
+async function enable(page: Page) {
+  await page.getByRole('button', { name: 'LAN settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Enable sharing', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Disable sharing', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close LAN settings', exact: true }).click();
+}
+
+test('Share QR pairs real player browser, reconnects, tracks rename, activity and device deletion and protects assets', async ({
   page,
   request,
   browser,
@@ -71,21 +78,23 @@ test('Share QR pairs real player browser, reconnects, tracks rename/activity/rev
         .locator('share-workspace playing-card')
         .getByRole('button', { name: 'Open full document' }),
     ).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Enable sharing', exact: true })).toBeVisible();
+    await expect(page.getByText('LAN sharing: Disabled', { exact: true })).toBeVisible();
+    await openPlayers(page);
     await page.getByRole('button', { name: 'Add player', exact: true }).click();
-    const nameDialog = page.locator('dialog[open]');
+    const nameDialog = page.locator('dialog[open]').last();
     await nameDialog.getByLabel('Display name').fill('Mira');
     await nameDialog.getByRole('button', { name: 'Add player', exact: true }).click();
     const row = page.locator('.player-row').filter({ hasText: 'Mira' });
     await expect(row).toContainText('0 paired devices');
-    await expect(page.getByRole('button', { name: 'Enable sharing', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Close players' }).click();
     await page.screenshot({ path: info.outputPath('share-1440.png'), fullPage: true });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.screenshot({ path: info.outputPath('share-1280.png'), fullPage: true });
     await enable(page);
+    await openPlayers(page);
     await expect(row.getByRole('button', { name: 'Pair device', exact: true })).toBeEnabled();
     await row.getByRole('button', { name: 'Pair device', exact: true }).click();
-    let dialog = page.locator('dialog[open]');
+    let dialog = page.locator('dialog[open]').last();
     await expect(dialog.getByAltText('Pairing QR code')).toBeVisible();
     const oldLink = await dialog.getByLabel('Pairing link').inputValue();
     await dialog.getByRole('button', { name: 'Regenerate code', exact: true }).click();
@@ -162,28 +171,45 @@ test('Share QR pairs real player browser, reconnects, tracks rename/activity/rev
     await expect(tablet.getByRole('status')).toHaveText('Connected', { timeout: 12000 });
     await row.getByLabel('Manage Mira', { exact: true }).click();
     await row.getByRole('button', { name: 'Rename', exact: true }).click();
-    dialog = page.locator('dialog[open]');
+    dialog = page.locator('dialog[open]').last();
     const renamed = 'Mira the harbour keeper with a long display name';
     await dialog.getByLabel('Display name').fill(renamed);
     await dialog.getByRole('button', { name: 'Save name', exact: true }).click();
     await expect(tablet.getByText(`Playing as ${renamed}`, { exact: true })).toBeVisible({
       timeout: 12000,
     });
+    const manage = row.getByLabel('Manage ' + renamed, { exact: true });
+    await expect(manage).toBeFocused();
+    await manage.click();
     await row.getByRole('button', { name: 'Deactivate', exact: true }).click();
     await expect(tablet.getByRole('status')).toContainText('inactive', { timeout: 12000 });
     await expect(tablet.locator('.identity')).toHaveCount(0);
+    await manage.click();
     await row.getByRole('button', { name: 'Reactivate', exact: true }).click();
     await tablet.getByRole('button', { name: 'Retry connection', exact: true }).click();
     await expect(tablet.getByText(`Playing as ${renamed}`, { exact: true })).toBeVisible();
+    await manage.click();
     await row.getByRole('button', { name: 'Manage devices', exact: true }).click();
-    dialog = page.locator('dialog[open]');
-    await dialog.getByRole('button', { name: 'Revoke device', exact: true }).click();
+    dialog = page.getByRole('dialog', { name: `Devices · ${renamed}` });
+    const deleteDevice = dialog.getByRole('button', { name: 'Delete device', exact: true });
+    const confirmation = page.getByRole('dialog', { name: 'Delete device?' });
+    await deleteDevice.click();
+    await expect(confirmation).toContainText(renamed);
+    await expect(confirmation).toContainText(paired.identity.device.slice(0, 8));
+    await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await confirmation.getByRole('button', { name: 'Cancel' }).click();
+    await expect(deleteDevice).toBeFocused();
+    await expect(tablet.getByText(`Playing as ${renamed}`, { exact: true })).toBeVisible();
+    await deleteDevice.click();
+    await confirmation.getByRole('button', { name: 'Delete device' }).click();
+    await expect(dialog).toContainText('No paired devices.');
+    await expect(dialog.getByRole('button', { name: 'Close devices' })).toBeFocused();
     await expect(tablet.getByRole('status')).toContainText('Access is unavailable', {
       timeout: 12000,
     });
     await expect(tablet.locator('.identity')).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(row.getByRole('button', { name: 'Manage devices', exact: true })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Close devices', exact: true }).click();
+    await expect(manage).toBeFocused();
     await expect(row).toContainText('0 paired devices');
     for (const path of [
       '/api/campaigns',
@@ -214,6 +240,7 @@ test('closing a pending pairing overlay rejects late QR responses and retains na
     });
     await page.goto(`/share?campaign=${campaign}&session=${session}`);
     await enable(page);
+    await openPlayers(page);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     let entered!: () => void;
@@ -228,7 +255,7 @@ test('closing a pending pairing overlay rejects late QR responses and retains na
     await started;
     await page.keyboard.press('Escape');
     release();
-    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: /Pair device/ })).toHaveCount(0);
     await expect(page.getByAltText('Pairing QR code')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Pair device', exact: true })).toBeEnabled();
     await page.unrouteAll();
@@ -240,7 +267,8 @@ test('closing a pending pairing overlay rejects late QR responses and retains na
       data.addresses = [];
       await route.fulfill({ response, json: data });
     });
-    await expect(page.locator('dialog[open]')).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByRole('dialog', { name: /Pair device/ })).toHaveCount(0, { timeout: 10000 });
+    await page.getByRole('button', { name: 'Close players' }).click();
     await page.unrouteAll();
     await page.getByRole('button', { name: 'Write', exact: true }).click();
     await expect(page).toHaveURL(/\/writing/);
@@ -354,6 +382,49 @@ test('Share navigation cannot discard a failed Writing save', async ({ page, req
     );
   } finally {
     await page.unrouteAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('PD1 cancellation preserves the player and deletion returns their collection to Group', async ({
+  page, request,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), 'sharing-delete-'));
+  try {
+    const { campaign, session } = await seed(request, root);
+    const url = `/api/campaigns/${campaign}/sharing/players`;
+    const player = await (await request.post(url, { data: { displayName: 'Mira' } })).json();
+    await page.goto(`/share?campaign=${campaign}&session=${session}`);
+    const mine = page.getByRole('button', { name: 'Mira', exact: true });
+    await mine.click();
+    await expect(mine).toHaveAttribute('aria-pressed', 'true');
+    await openPlayers(page);
+    const row = page.locator('.player-row').filter({ hasText: 'Mira' });
+    const manage = row.getByLabel('Manage Mira', { exact: true });
+    await manage.click();
+    const remove = row.getByRole('button', { name: 'Delete player' });
+    const dialog = page.getByRole('dialog', { name: 'Delete player?' });
+    await remove.click();
+    await expect(dialog).toContainText('Mira');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(manage).toBeFocused();
+    expect((await (await request.get(url)).json()).players).toHaveLength(1);
+    await manage.click();
+    await remove.click();
+    const deleted = page.waitForResponse((response) =>
+      response.url().endsWith(`${url}/${player.id}`) && response.request().method() === 'DELETE',
+    );
+    await dialog.getByRole('button', { name: 'Delete player' }).click();
+    expect((await deleted).ok()).toBe(true);
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Close players' })).toBeFocused();
+    await page.getByRole('button', { name: 'Close players' }).click();
+    await expect(mine).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Group', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await openPlayers(page);
+    await expect(page.getByText('Add a player using their display name.')).toBeVisible();
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -1,0 +1,91 @@
+@if (label(); as reason) {
+  <div class="prompt">
+    <strong>{{ reason }}</strong>
+    <button matButton="outlined" [disabled]="pending()" (click)="open()">Review changes</button>
+  </div>
+}
+<dialog
+  #dialog
+  aria-labelledby="markdown-title"
+  (cancel)="$event.preventDefault(); !saving() && cancel()"
+>
+  <header>
+    <h2 id="markdown-title">Review Markdown changes</h2>
+    <strong>{{ entry()?.title }}</strong> · <small>{{ entry()?.sources?.[0]?.path }}</small>
+  </header>
+  <div class="body">
+    @if (error()) {
+      <p role="alert">{{ error() }}</p>
+    } @else if (review()) {
+      @if (entry()?.sources?.[0]?.syncState === 'BOTH_CHANGED') {
+        <p class="warning">
+          Both versions changed. Updating replaces your edits in every field shown below.
+        </p>
+      } @else if (entry()?.sources?.[0]?.syncState === 'REVIEW_REQUIRED') {
+        <p class="warning">
+          No reliable previous comparison is available. Check the incoming content carefully.
+        </p>
+      }
+      @for (change of changes(); track change.field) {
+        <section>
+          <h3>{{ change.label }}</h3>
+          <div class="pair">
+            <div>
+              <small>Saved card</small>
+              <pre>{{ change.left || 'Empty' }}</pre>
+            </div>
+            <div>
+              <small>Incoming Markdown</small>
+              @if (change.incoming) {
+                <pre>{{ change.right }}</pre>
+              } @else {
+                <strong class="removed">Will be removed</strong>
+              }
+            </div>
+          </div>
+          @if (change.shortened) {
+            <details>
+              <summary>Show full {{ change.label.toLowerCase() }}</summary>
+              <div class="pair">
+                <div>
+                  <small>Saved card</small>
+                  <pre>{{ change.saved }}</pre>
+                </div>
+                <div>
+                  <small>Incoming Markdown</small>
+                  <pre>{{ change.incoming }}</pre>
+                </div>
+              </div>
+            </details>
+          }
+          @if (change.field === 'type' && usedIn().length) {
+            <p class="warning">
+              You’ll be asked to confirm before removing Scene links or clearing an active Scene.
+            </p>
+          }
+        </section>
+      }
+      <p>Artwork, Details image, statistics and original metadata stay with the card.</p>
+      @if (usedIn().length) {
+        <p>Used in {{ usedIn().join(', ') }}.</p>
+      }
+      <p>Linked sessions follow the saved card. Shared copies and the Markdown file stay unchanged.</p>
+      <p>Keep my card dismisses these differences until the file changes again.</p>
+    } @else {
+      <p role="status">Comparing saved and captured content…</p>
+    }
+  </div>
+  <footer>
+    <button matButton autofocus [disabled]="saving()" (click)="cancel()">
+      {{ error() ? 'Close' : 'Cancel' }}
+    </button>
+    @if (review() && !error()) {
+      <button matButton="outlined" [disabled]="saving()" (click)="decide('KEEP')">
+        Keep my card
+      </button>
+      <button matButton="filled" [disabled]="saving()" (click)="decide('UPDATE')">
+        Update from Markdown
+      </button>
+    }
+  </footer>
+</dialog>

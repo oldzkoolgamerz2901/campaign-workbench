@@ -14,9 +14,13 @@ Before CF1 edits, inspection identified an existing Save Draft contract and test
 | SQA-R1.1–R1.3 | AuthoringCodecTest quote round trip, missing/invalid quote and historical retained-key conflict; CardBackIntegrationTest source edit capture | Current Source export and capture use real authoring |
 | PCP-R1.1 | CardBackIntegrationTest exact freeze, independent second session, explicit replacement | Fit geometry including quote is CF2 |
 | PCP-R1.2 | SharingDistributionIntegrationTest real Preparation projection | No private-content disclosure introduced |
+| PCP-R1.3 | SessionLibraryIntegrationTest C4 batch and Markdown import cases assert the current quote after save and import, stable member IDs, independent revisions and unchanged retained content | C5 authored-preparation.spec.ts also checks the saved quote on the live Play card after Prepare refresh. |
+| PCP-R1.4 | SessionLibraryIntegrationTest C8 checks current quote and artwork at distribution and rejects an incomplete save. Sharing distribution tests cover independent copies, retry and disclosure. | C8 |
 | SCP-R1.1–R1.2 | SharingDistributionIntegrationTest quote preview invalidation, frozen retry after source removal | Passed whole-card restart equality and explicit quote player-payload assertion |
 | SCP-R1.3 | Historical empty-quote fingerprint assertion against predecessor bytes | Passed developer check |
-| SAP-R1.1–R1.2 | CardBackIntegrationTest current round trip/import and historical v10; quote-specific v11 and invalid shape checks | Passed developer check |
+| SCP-R5.1 | SessionLibraryIntegrationTest C9 compares picker and review fields and both image identities and checks new delivery after member removal. The Sharing Chromium C9 journey checks the saved quote through picker, preview and frozen copy. | Retained content remains covered by the existing Sharing journeys. |
+| SCP-R5.2–R5.3 | The Sharing Chromium C9 journey covers two sessions, Group and personal recipients, transfer and removal. SessionLibraryIntegrationTest C9 changes each shareable field and separately replaces each image role, then checks legacy evidence, campaign isolation and restart. | The C9 browser journey uses synthetic campaigns in Chromium. |
+| SAP-R1.1–R1.2 | CardBackIntegrationTest current round trip/import including C7 linked quote refresh, retained evidence and historical v10; quote-specific v11 and invalid shape checks | Passed developer check |
 | WCP-R1.1–R1.2 | CardBackIntegrationTest recovery/copy; WritingRecoveryIntegrationTest detached histories; predecessor quote compatibility checks | Illustrated archive paths assessed through broad regression suite |
 
 IDs are navigation aids; passing evidence requires meaningful assertions. Frontend presentation contracts are deferred to CF2.

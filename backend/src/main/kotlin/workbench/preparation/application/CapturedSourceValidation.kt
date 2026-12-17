@@ -7,6 +7,14 @@ import java.util.Locale
 internal fun validCapture(item: PreparedItemData): Boolean {
     val source = item.capturedSource ?: return true
     fun text(value: String, limit: Int = 2 * 1024 * 1024) = value.toByteArray(Charsets.UTF_8).size <= limit
+    if (item.savedCopy()) {
+        val card = source.classification.metadata ?: return false
+        return source.interpretation == 1 && source.bodyStart == 0 && source.relationships.isEmpty() &&
+            card.schema == 1 && card.type.length <= 64 && card.status.length <= 64 && text(card.title) &&
+            text(card.summary.orEmpty()) && text(card.backText) && text(card.quote) &&
+            card.tags.size <= 128 && card.tags.all { text(it, 4096) } &&
+            source.classification.issues.all { it.code == "session.incomplete" && it.severity == "warning" && text(it.message, 65536) }
+    }
     fun classification(value: CapturedClassificationData): Boolean {
         val card = value.metadata
         return value.issues.size <= 4096 && value.issues.all {

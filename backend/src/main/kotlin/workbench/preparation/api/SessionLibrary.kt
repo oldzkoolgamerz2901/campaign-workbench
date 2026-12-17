@@ -12,11 +12,9 @@ data class AddLibraryCard(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val draft: UUID?,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val draftRevision: Long?
 )
-enum class SessionCardState { READY, ALREADY_PREPARED, UPDATE_AVAILABLE, BLOCKED }
+enum class SessionCardState { READY, ALREADY_PREPARED, BLOCKED }
 data class PreparedCardMatch(
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val item: UUID,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val updateAvailable: Boolean,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val canUpdate: Boolean
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val item: UUID
 )
 data class SessionLibraryEntry(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val entry: LibraryEntry,

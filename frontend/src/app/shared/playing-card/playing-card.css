@@ -3,8 +3,12 @@
   width: min(100%, var(--card-width, 320px));
   margin: auto;
   container-type: inline-size;
+  padding-top: var(--playing-card-controls-space, 48px);
 }
 .card {
+  position: relative;
+}
+.card-face {
   position: relative;
   aspect-ratio: 243 / 420;
   box-sizing: border-box;
@@ -18,7 +22,7 @@
 .selectable {
   cursor: grab;
 }
-.selected {
+.selected .card-face {
   border-color: #e8bf65;
   box-shadow:
     0 0 0 2px #e8bf65,
@@ -29,7 +33,7 @@ button:focus-visible {
   outline: 3px solid #526b45;
   outline-offset: -3px;
 }
-.card > artwork-image {
+.card-face > artwork-image {
   position: absolute;
   inset: 0;
   --artwork-fit: cover;
@@ -40,29 +44,98 @@ card-layout-renderer {
   position: absolute;
   inset: 0;
 }
-.card-actions {
+.card-controls {
   position: absolute;
-  top: 1.9%;
-  left: 3.3%;
-  z-index: 3;
+  bottom: calc(100% + 4px);
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  height: 44px;
+  z-index: 1;
+  cursor: default;
+}
+.card-actions {
+  margin-inline-end: auto;
+}
+.card-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.card-footer-actions:not(:empty) {
+  padding-top: 4px;
 }
 button {
   font: inherit;
   cursor: pointer;
   color: inherit;
 }
-.flip {
-  position: absolute;
-  top: 1.9%;
-  right: 3.3%;
-  width: 14.8%;
-  height: 6.2%;
-  border: 1px solid #a49d80;
+.card-controls > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
   border-radius: 0.4rem;
-  background: #f2efdc;
-  font-size: 7cqi;
-  line-height: 1;
-  z-index: 3;
+  background: transparent;
+  color: #fff;
+}
+.card-controls > button:focus-visible {
+  outline: none;
+}
+.card-controls > button:focus-visible svg {
+  outline: 2px solid #28352b;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fff;
+}
+.card-controls > button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.card-controls svg {
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  padding: 5px;
+  border-radius: 0.4rem;
+  background: #28352b;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card-controls button:hover:not(:disabled) svg,
+.card-controls button:focus-visible svg {
+  background: #405b48;
+}
+.control-tooltip {
+  display: none;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  width: max-content;
+  max-width: 10rem;
+  padding: 4px 8px;
+  border-radius: 0.3rem;
+  background: #28352b;
+  color: #fff;
+  font-size: 0.8rem;
+  pointer-events: none;
+}
+.card-controls:not(.hide-tooltips) button:focus-visible .control-tooltip {
+  display: block;
+}
+@media (hover: hover) {
+  .card-controls:not(.hide-tooltips) button:hover:not(:disabled) .control-tooltip {
+    display: block;
+    pointer-events: auto;
+  }
 }
 .document {
   position: absolute;
@@ -101,7 +174,7 @@ button {
   padding: 2cqi;
   background: #e9dfc5;
 }
-.flipping {
+.flipping .card-face {
   animation: card-flip 230ms ease-in-out;
 }
 @keyframes card-flip {
@@ -119,7 +192,7 @@ button {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .flipping {
+  .flipping .card-face {
     animation: none;
   }
 }
@@ -139,41 +212,4 @@ dialog::backdrop {
 }
 .plain {
   white-space: pre-wrap;
-}
-
-.text-visibility {
-  position: absolute;
-  top: 10%;
-  right: 3.3%;
-  z-index: 3;
-  min-height: 32px;
-  padding: 0.35em 0.65em;
-  border: 1px solid #a49d80;
-  border-radius: 0.4rem;
-  background: #f2efdc;
-  font-size: 4cqi;
-}
-
-.details {
-  position: absolute;
-  right: 5.76%;
-  bottom: 2%;
-  width: 37%;
-  height: 6.2%;
-  padding: 0;
-  border: 1px solid #a49d80;
-  border-radius: 0.4rem;
-  background: #f2efdc;
-  font-size: 4cqi;
-  z-index: 3;
-}
-.card[data-side='back'] .flip {
-  top: auto;
-  right: auto;
-  bottom: 2%;
-  left: 5.76%;
-}
-.card[data-side='front'] .details {
-  top: calc(10% + 40px);
-  bottom: auto;
 }

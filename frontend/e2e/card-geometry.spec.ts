@@ -54,6 +54,12 @@ test('portrait geometry retains dense text through external reading in narrow co
         expect(box.width).toBeLessThanOrEqual(320);
         if (width >= 1280) expect(box.width).toBe(320);
         await expect(card.getByRole('button', { name: 'Details' })).toBeVisible();
+        for (const control of await card.locator('.card-controls > button').all()) {
+          const bounds = (await control.boundingBox())!;
+          expect(bounds.width).toBe(44);
+          expect(bounds.height).toBe(44);
+          expect(bounds.y + bounds.height).toBeLessThan(box.y);
+        }
         expect(
           await card.evaluate((el) =>
             [...el.querySelectorAll('*')].some(

@@ -1,3 +1,4 @@
+import { DisplayItem } from './live-content';
 import { NgTemplateOutlet } from '@angular/common';
 import { PreparedArtwork } from '../preparation/artwork-sources';
 import {
@@ -12,6 +13,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatMenuModule } from '@angular/material/menu';
+import { MaterialActionMenu } from '../shared/action-menu/action-menu';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription } from 'rxjs';
 import { LibraryState } from '../campaigns/library-state';
@@ -33,6 +35,7 @@ import { MarkdownView } from './markdown-view';
     FormsModule,
     MatButtonModule,
     MatMenuModule,
+    MaterialActionMenu,
     MarkdownView,
     ScenePlanning,
     PreparationLibrary,
@@ -66,7 +69,7 @@ export class Workspace implements OnDestroy {
     const query = this.cardQuery().trim().toLowerCase();
     return (
       this.state
-        .current()
+        .display()
         ?.items.filter(
           (i) =>
             ids.has(i.id) &&
@@ -212,12 +215,12 @@ export class Workspace implements OnDestroy {
   readonly notesOpen = signal(true);
   readonly notesScope = signal<'session' | 'item'>('session');
   readonly item = computed(
-    () => this.state.current()?.items.find((i) => i.id === this.state.selectedItem()) ?? null,
+    () => (this.state.display()?.items.find((i) => i.id === this.state.selectedItem()) as DisplayItem | undefined) ?? null,
   );
   readonly playPanel = signal<'notes' | 'document'>('notes');
   readonly sourceReader = viewChild<MarkdownView>('sourceReader');
   readonly source = computed(
-    () => this.state.rendered()?.items.find((i) => i.id === this.item()?.id)?.source ?? null,
+    () => this.state.document(this.item()?.id) ?? null,
   );
   readonly sourceHasTitle = computed(() => {
     const html = this.source()?.html;
@@ -283,6 +286,7 @@ export class Workspace implements OnDestroy {
         campaign === this.library.selected()?.id &&
         id === this.state.current()?.id
       ) {
+        void this.state.refreshContent();
         applyView();
         return;
       }
@@ -304,7 +308,11 @@ export class Workspace implements OnDestroy {
         }
         if (epoch !== this.routeEpoch) return;
         if (campaign) this.state.bindCampaign(campaign);
-        if (campaign && id) await this.state.open(campaign, id);
+        if (campaign && id) {
+          const cached = this.state.current()?.id === id;
+          await this.state.open(campaign, id);
+          if (cached && epoch === this.routeEpoch) await this.state.refreshContent();
+        }
         else if (this.state.current()) this.state.clear();
         if (epoch !== this.routeEpoch) return;
         if (campaign) await this.state.list(campaign);
@@ -322,7 +330,15 @@ export class Workspace implements OnDestroy {
       })();
     });
   }
+  private readonly contentTimer = setInterval(() => {
+    if (!document.hidden && this.campaignReady()) void this.state.refreshContent(false);
+  }, 4000);
+  @HostListener('window:focus')
+  refreshOnFocus() {
+    if (this.campaignReady()) void this.state.refreshContent();
+  }
   ngOnDestroy() {
+    clearInterval(this.contentTimer);
     this.routeEpoch++;
     this.closePrepareLibrary();
     this.subscription?.unsubscribe();

@@ -53,7 +53,8 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         part("metadata", metadataJson ?: mapper().writeValueAsBytes(command)); part("image", image)
         if (duplicate) part("image", image)
         out.write("--boundary--\r\n".toByteArray())
-        return request("/api/campaigns/$campaign/drafts/${draft.id}/artwork", "POST", out.toByteArray(), "multipart/form-data; boundary=boundary")
+        val endpoint = if (command.detailsImageAction == "replace") "details-image" else "artwork"
+        return request("/api/campaigns/$campaign/drafts/${draft.id}/$endpoint", "POST", out.toByteArray(), "multipart/form-data; boundary=boundary")
     }
     fun newDraft(campaign: UUID, title: String): DraftData {
         val d = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
@@ -74,12 +75,14 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         val campaign = context!!.getBean(CampaignService::class.java).register(RegisterCampaign("Artwork", root.toString())).getOrNull()!!.id
         val other = context!!.getBean(CampaignService::class.java).register(RegisterCampaign("Other", otherRoot.toString())).getOrNull()!!.id
         val d = newDraft(campaign, "First")
-        val savedResponse = multipart(campaign, d, ImageFixtures.webp("transparent"), SaveDraft(d.revision, d.fields.copy(body = "# Saved together", quote = "Quote saved with image"), "replace"))
+        val stats = DraftStats(ac = "17", abilities = mapOf("DEX" to DraftAbility(score = "14")))
+        val savedResponse = multipart(campaign, d, ImageFixtures.webp("transparent"), SaveDraft(d.revision, d.fields.copy(body = "# Saved together", quote = "Quote saved with image", stats = stats), "replace"))
         savedResponse.statusCode() shouldBe 200
         val saved = mapper().readValue(savedResponse.body(), DraftData::class.java)
         saved.revision shouldBe d.revision + 1
         saved.fields.body shouldBe "# Saved together"
         saved.fields.quote shouldBe "Quote saved with image"
+        saved.fields.stats shouldBe stats
         saved.image!!.mime shouldBe "image/webp"
         val path = "/api/campaigns/$campaign/drafts/${d.id}/artwork/DISPLAY"
         val read = request(path)
@@ -104,7 +107,20 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         val store = context!!.getBean(WritingImageStore::class.java)
         val missingHash = context!!.getBean(ImageProcessor::class.java).process(ImageFixtures.png(11, 7).inputStream()).getOrNull()!!.metadata.hash
         store.metadata(owner, missingHash) shouldBe null
-        val kept = writing().save(campaign, d.id, SaveDraft(saved.revision, saved.fields.copy(summary = "Keep artwork"))).getOrNull()!!
+        val detailsCommand = SaveDraft(saved.revision, saved.fields, detailsImageAction = "replace")
+        val detailsResponse = multipart(campaign, saved, ImageFixtures.png(13, 7), detailsCommand)
+        detailsResponse.statusCode() shouldBe 200
+        val withDetails = mapper().readValue(detailsResponse.body(), DraftData::class.java)
+        withDetails.revision shouldBe saved.revision + 1
+        withDetails.image shouldBe saved.image
+        withDetails.detailsImage!!.width shouldBe 13
+        withDetails.fields.stats shouldBe stats
+        val invalidStats = stats.copy(abilities = mapOf("LUCK" to DraftAbility()))
+        val invalidCommand = detailsCommand.copy(revision = withDetails.revision, fields = withDetails.fields.copy(stats = invalidStats))
+        multipart(campaign, withDetails, ImageFixtures.png(11, 7), invalidCommand).statusCode() shouldBe 400
+        writing().open(campaign, d.id).getOrNull() shouldBe withDetails
+        store.metadata(owner, missingHash) shouldBe null
+        val kept = writing().save(campaign, d.id, SaveDraft(withDetails.revision, withDetails.fields.copy(summary = "Keep artwork"))).getOrNull()!!
         kept.image shouldBe saved.image
         writing().save(campaign, d.id, SaveDraft(kept.revision, kept.fields, "replace")).isLeft() shouldBe true
         context!!.getBean(Transactions::class.java).run<Unit> {
@@ -133,7 +149,7 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         val report = exports.inspect(campaign, d.id, InspectExport(d.revision, capture)).getOrNull()!!
         val artifact = exports.create(campaign, d.id, CreateExport(d.revision, capture, report.fingerprint, true)).getOrNull()!!
         var session = prep().create(campaign, CreateSession("Illustrated session", "")).getOrNull()!!
-        session = prep().addDraft(campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
+        session = prep().addHistoricalDraft(context!!, campaign, session.id, AddDraft(session.revision, d.id, d.revision)).getOrNull()!!
         session.items.single().image shouldBe first
         val second = replace(campaign, d, 22)
         prep().open(campaign, session.id).getOrNull()!!.items.single().image shouldBe first
@@ -146,11 +162,13 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         val workspace = play.open(campaign, session.id).getOrNull()!!
         play.move(campaign, session.id, workbench.playthroughs.api.MoveCard(workspace.revision, session.items.single().id, workbench.playthroughs.api.CardLocation.USED)).isRight() shouldBe true
         val sessionZip = bytes(context!!.getBean(PortableSessionService::class.java).export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!)
-        entries(sessionZip).keys.toSet() shouldBe setOf("manifest.json", "images/${first.hash}")
-        writing().delete(campaign, d.id, second.revision).isRight() shouldBe true
+        entries(sessionZip).keys.toSet() shouldBe setOf("manifest.json", "images/${second.image.hash}")
+        val impact = writing().delete(campaign, d.id, second.revision).leftOrNull() as workbench.platform.api.Failure.Conflict
+        writing().delete(campaign, d.id, second.revision, impact.confirmation).isRight() shouldBe true
         request("/api/campaigns/$campaign/drafts/${d.id}/approved/${d.revision}/artwork/DISPLAY").statusCode() shouldBe 200
         request("/api/campaigns/$campaign/drafts/${d.id}/exports/${artifact.id}/artwork/DISPLAY").statusCode() shouldBe 200
-        request("/api/campaigns/$campaign/sessions/${session.id}/items/${session.items.single().id}/artwork/THUMBNAIL").statusCode() shouldBe 200
+        request("/api/campaigns/$campaign/sessions/${session.id}/items/${session.items.single().id}/artwork/THUMBNAIL").statusCode() shouldBe 404
+        context!!.getBean(PortableSessionService::class.java).import(campaign, sessionZip.inputStream()).isRight() shouldBe true
         context!!.getBean(WritingImageStore::class.java).metadata(WritingImageOwner.Campaign(campaign), first.hash) shouldBe first
         context!!.getBean(WritingImageStore::class.java).metadata(WritingImageOwner.Campaign(campaign), second.image.hash) shouldBe null
         val restored = portable.restore(writingZip.inputStream()).getOrNull()!!
@@ -163,7 +181,7 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         context!!.getBean(WritingImageStore::class.java).metadata(WritingImageOwner.Campaign(other), second.image.hash) shouldBe second.image
         val imported = context!!.getBean(PortableSessionService::class.java).import(other, sessionZip.inputStream()).getOrNull()!!
         var importedSession = prep().open(other, imported.sessions.single().id).getOrNull()!!
-        importedSession.items.single().image shouldBe first
+        importedSession.items.single().image shouldBe second.image
         play.open(other, importedSession.id).getOrNull()!!.used shouldBe listOf(importedSession.items.single().id)
         play.open(other, importedSession.id).getOrNull()!!.sessionCards shouldBe emptyList()
         (importedSession.items.single().id != session.items.single().id) shouldBe true
@@ -172,8 +190,8 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         bytes(context!!.getBean(PortableWritingService::class.java).archive(restored.id).getOrNull()!!).isNotEmpty() shouldBe true
         importedSession = prep().save(other, importedSession.id, SaveSession(importedSession.revision, importedSession.title, importedSession.objective, importedSession.notes, emptyList())).getOrNull()!!
         importedSession.items.size shouldBe 0
-        context!!.getBean(PreparationImageStore::class.java).metadata(other, first.hash) shouldBe null
-        context!!.getBean(PreparationImageStore::class.java).metadata(campaign, first.hash) shouldBe first
+        context!!.getBean(PreparationImageStore::class.java).metadata(other, second.image.hash) shouldBe null
+        context!!.getBean(PreparationImageStore::class.java).metadata(campaign, second.image.hash) shouldBe second.image
         val download = request("/api/writing-recovery/${restored.id}/portable-archive")
         download.statusCode() shouldBe 200
         entries(download.body()).containsKey("manifest.json") shouldBe true
@@ -183,7 +201,7 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
         val campaigns = context!!.getBean(CampaignService::class.java).list().getOrNull()!!.campaigns
         val campaign = campaigns.single { it.name == "Artwork" }.id
         val other = campaigns.single { it.name == "Other" }.id
-        val session = prep().list(campaign).getOrNull()!!.sessions.single()
+        val session = prep().list(campaign).getOrNull()!!.sessions.single { prep().open(campaign, it.id).getOrNull()!!.items.isNotEmpty() }
         val service = context!!.getBean(PortableSessionService::class.java)
         val valid = bytes(service.export(campaign, ExportSessions(listOf(session.id))).getOrNull()!!)
         val e = entries(valid); val image = e.keys.single { it.startsWith("images/") }
@@ -205,7 +223,7 @@ class ArtworkLifecycleIntegrationTest : StringSpec({
     "image-aware persistence failures roll back records and staged image rows in both archive owners" {
         val c = context!!
         val campaign = c.getBean(CampaignService::class.java).list().getOrNull()!!.campaigns.single { it.name == "Artwork" }.id
-        val session = prep().list(campaign).getOrNull()!!.sessions.single()
+        val session = prep().list(campaign).getOrNull()!!.sessions.single { prep().open(campaign, it.id).getOrNull()!!.items.isNotEmpty() }
         val transfer = c.getBean(PortableTransfers::class.java)
         val tx = c.getBean(Transactions::class.java)
         val processor = c.getBean(ImageProcessor::class.java)

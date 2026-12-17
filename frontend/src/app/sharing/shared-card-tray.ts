@@ -6,6 +6,7 @@ import {
   computed,
   effect,
   input,
+  linkedSignal,
   output,
   signal,
   viewChild,
@@ -23,10 +24,16 @@ import {
 import { inject } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ActionMenu } from '../shared/action-menu/action-menu';
 import { PlayingCard } from '../shared/playing-card/playing-card';
 import { ArtworkSource } from '../shared/artwork/artwork-image';
 import type { SharedCardData } from '../../api/generated/model/sharedCardData';
 import type { SharedPile, OrganizeCollection } from '../../api/generated';
+
+export function playerVisibility(card: SharedCardData) {
+  if (!card.backRevealed) return 'Front only';
+  return card.statsRevealed ? 'Front, back and stats' : 'Front and back';
+}
 
 @Component({
   selector: 'shared-card-tray',
@@ -34,6 +41,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
     CdkScrollable,
     CdkDropList,
     PlayingCard,
+    ActionMenu,
     NgTemplateOutlet,
     FormsModule,
     SharingDragSource,
@@ -41,6 +49,42 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
   ],
   template: `
     <div #tray tabindex="-1" aria-label="Shared cards">
+      <details #filtersPanel class="collection-filters">
+        <summary>Collection filters @if (filtersActive()) { · Active }</summary>
+        <div class="filter-controls">
+          <label>Find shared card
+            <input type="search" [ngModel]="titleFilter()" (ngModelChange)="titleFilter.set($event)" />
+          </label>
+          <label>Shared card type
+            <select [ngModel]="typeFilter()" (ngModelChange)="typeFilter.set($event)">
+              <option value="">All types</option>
+              @if (typeFilter() && !types().includes(typeFilter())) {
+                <option [value]="typeFilter()" disabled>{{ typeFilter() }} (no cards)</option>
+              }
+              @for (type of types(); track type) { <option [value]="type">{{ type }}</option> }
+            </select>
+          </label>
+          <label>Sharing mode
+            <select [ngModel]="modeFilter()" (ngModelChange)="modeFilter.set($event)">
+              <option value="">All modes</option>
+              <option value="HANDOUT">Handout</option>
+              <option value="INVENTORY">Inventory</option>
+            </select>
+          </label>
+          <label>Back disclosure
+            <select [ngModel]="backFilter()" (ngModelChange)="backFilter.set($event)">
+              <option value="">Any back</option>
+              <option value="hidden">Hidden</option>
+              <option value="revealed">Revealed</option>
+            </select>
+          </label>
+          <button type="button" [disabled]="!filtersActive()" (click)="clearFilters()">Clear filters</button>
+        </div>
+      </details>
+      @if (filtersActive() && !matchingCards().length) {
+        <p>No shared cards match. <button type="button" (click)="clearFilters()">Reset filters</button></p>
+      }
+
       <div class="heading">
         <h3>Piles</h3>
         @if (organizer()) {
@@ -73,31 +117,33 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
                 }
               </div>
               <span
-                >{{ members(pile.id).length }}
-                {{ members(pile.id).length === 1 ? 'card' : 'cards' }}</span
+                >
+                @if (filtersActive()) { {{ visibleMembers(pile.id).length }} of }
+                {{ members(pile.id).length }} {{ members(pile.id).length === 1 ? 'card' : 'cards' }}
+              </span
               >
               @if (!playerView()) {
                 <button class="show-pile" type="button" (click)="show(pile.id)">Show all</button>
               }
               @if (organizer()) {
-                <details class="pile-menu">
+                <details class="pile-menu" workbenchActionMenu #menu="workbenchActionMenu">
                   <summary [attr.aria-label]="'Actions for pile ' + pile.name">⋯</summary>
                   <div class="pile-options">
                     <button
                       type="button"
                       [disabled]="disabled() || i === 0"
-                      (click)="order(pile, i - 1)"
+                      (click)="menu.select(); order(pile, i - 1)"
                     >
                       Move pile earlier
                     </button>
                     <button
                       type="button"
                       [disabled]="disabled() || i === piles().length - 1"
-                      (click)="order(pile, i + 1)"
+                      (click)="menu.select(); order(pile, i + 1)"
                     >
                       Move pile later
                     </button>
-                    <button type="button" [disabled]="disabled()" (click)="removePile(pile)">
+                    <button type="button" [disabled]="disabled()" (click)="menu.select(); removePile(pile)">
                       Delete pile
                     </button>
                   </div>
@@ -109,13 +155,13 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
                 class="cover-arrow"
                 type="button"
                 [attr.aria-label]="'Previous cover in ' + pile.name"
-                [disabled]="members(pile.id).length < 2 || (organizer() && disabled())"
+                [disabled]="visibleMembers(pile.id).length < 2 || (organizer() && disabled())"
                 (click)="cycle(pile, -1)"
               >
                 ‹
               </button>
               @if (cover(pile); as card) {
-                <div class="pile-cover" [class.stacked]="members(pile.id).length > 1">
+                <div class="pile-cover" [class.stacked]="visibleMembers(pile.id).length > 1">
                   <ng-container
                     *ngTemplateOutlet="surface; context: { $implicit: card, pile: pile.id }"
                   />
@@ -126,7 +172,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
                   <button
                     class="empty-pile"
                     type="button"
-                    [attr.aria-label]="'Open empty pile ' + pile.name"
+                    [attr.aria-label]="(filtersActive() && members(pile.id).length ? 'Open filtered pile ' : 'Open empty pile ') + pile.name"
                     (click)="show(pile.id)"
                   ></button>
                 </div>
@@ -135,7 +181,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
                 class="cover-arrow"
                 type="button"
                 [attr.aria-label]="'Next cover in ' + pile.name"
-                [disabled]="members(pile.id).length < 2 || (organizer() && disabled())"
+                [disabled]="visibleMembers(pile.id).length < 2 || (organizer() && disabled())"
                 (click)="cycle(pile, 1)"
               >
                 ›
@@ -157,7 +203,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
         [accepts]="acceptLocation"
         (dropped)="drop($event)"
       >
-        @for (card of members(null); track card.id) {
+        @for (card of visibleMembers(null); track card.id) {
           <div
             class="entry"
             [sharingTarget]="{
@@ -172,7 +218,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
             <ng-container *ngTemplateOutlet="surface; context: { $implicit: card }" />
           </div>
         } @empty {
-          <p>No shared cards in Unsorted.</p>
+          <p>{{ filtersActive() && members(null).length ? 'No matching cards in Unsorted.' : 'No shared cards in Unsorted.' }}</p>
         }
       </div>
     </div>
@@ -184,7 +230,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
       @if (shownPile()) {
         <ng-container *ngTemplateOutlet="targets" />
         <div class="grid">
-          @for (card of members(shown()); track card.id) {
+          @for (card of visibleMembers(shown()); track card.id) {
             <div
               class="entry"
               [sharingTarget]="{
@@ -199,13 +245,16 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
               <ng-container *ngTemplateOutlet="surface; context: { $implicit: card }" />
             </div>
           } @empty {
-            <div class="empty-pile" aria-label="Empty pile"></div>
+            <div class="empty-pile" [attr.aria-label]="filtersActive() && members(shown()).length ? 'No matching cards in this pile' : 'Empty pile'"></div>
           }
         </div>
       }
     </dialog>
     <dialog #expanded aria-label="Expanded card" (close)="closed()" (click)="outside($event)">
       @if (current(); as card) {
+        @if (!playerView() && card.visible.stats) {
+          <small class="card-mode">Players see {{ playerVisibility(card) }}</small>
+        }
         <playing-card
           [title]="card.visible.title"
           [type]="card.visible.type"
@@ -219,9 +268,13 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
           [detailsImage]="detailsImage()(card)"
           [documentAvailable]="false"
         >
-          @if (!playerView() && !card.backRevealed) {
-            <button cardActions class="reveal-back" type="button" [disabled]="disabled()"
-              (click)="invoke(card, 'Reveal back')">Reveal back</button>
+          @if (revealAction(card); as action) {
+            <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
+              (click)="invoke(card, action)">{{ action }}</button>
+          }
+          @if (!playerView() && actions()(card).includes('Review copy update')) {
+            <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
+              (click)="invoke(card, 'Review copy update')">Review copy update</button>
           }
         </playing-card>
       }
@@ -342,7 +395,10 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
       }
     </ng-template>
     <ng-template #surface let-card let-pile="pile">
-      <small class="card-mode">{{ card.mode === 'HANDOUT' ? 'Handout' : 'Inventory' }}</small>
+      <small class="card-mode">
+        {{ card.mode === 'HANDOUT' ? 'Handout' : 'Inventory' }}
+        @if (!playerView() && card.visible.stats) { · {{ playerVisibility(card) }} }
+      </small>
       <div cdkDropList [cdkDropListSortingDisabled]="true">
         <div
           [sharingDrag]="dragSource(card)"
@@ -365,9 +421,13 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
             [selectionLabel]="pile ? 'Show all cards in pile' : 'Expand ' + card.visible.title"
             (select)="pile ? show(pile) : open(card.id)"
           >
-            @if (!playerView() && !card.backRevealed) {
-              <button cardActions class="reveal-back" type="button" [disabled]="disabled()"
-                (click)="invoke(card, 'Reveal back')">Reveal back</button>
+            @if (revealAction(card); as action) {
+              <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
+                (click)="invoke(card, action)">{{ action }}</button>
+            }
+            @if (shownPile() && !playerView() && actions()(card).includes('Review copy update')) {
+              <button cardFooterActions class="reveal-back" type="button" [disabled]="disabled()"
+                (click)="invoke(card, 'Review copy update')">Review copy update</button>
             }
           </playing-card>
         </div>
@@ -375,6 +435,11 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
     </ng-template>
   `,
   styles: `
+    .collection-filters { margin-block: 0.4rem; }
+    .collection-filters summary { cursor: pointer; min-height: 36px; width: fit-content; }
+    .filter-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; }
+    .filter-controls label { display: grid; gap: 0.2rem; }
+    .filter-controls input, .filter-controls select { max-width: 100%; }
     .heading,
     .arrows {
       display: flex;
@@ -449,6 +514,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
       gap: 0.25rem;
     }
     .pile-cover {
+      --playing-card-controls-space: 48px;
       min-width: 0;
       position: relative;
       isolation: isolate;
@@ -499,7 +565,9 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
     .pile-cover.stacked::after {
       content: '';
       position: absolute;
-      inset: 1.35rem 0 0;
+      inset: calc(1.35rem + var(--playing-card-controls-space)) 0 auto;
+      box-sizing: border-box;
+      aspect-ratio: 243 / 420;
       z-index: -1;
       border: 1px solid #aa9567;
       border-radius: 1rem;
@@ -568,6 +636,7 @@ import type { SharedPile, OrganizeCollection } from '../../api/generated';
       margin: 0.8rem 0;
     }
     input,
+  linkedSignal,
     select {
       max-width: 100%;
       box-sizing: border-box;
@@ -619,6 +688,11 @@ export class SharedCardTray implements OnDestroy {
     source.kind === 'card' &&
     source.collection === 'group' &&
     source.mode === 'INVENTORY';
+  readonly playerVisibility = playerVisibility;
+  revealAction(card: SharedCardData) {
+    if (this.playerView()) return;
+    return this.actions()(card).find(action => action === 'Reveal back' || action === 'Reveal stats');
+  }
   actionsFor(id: string) {
     const card = this.cards().find((c) => c.id === id);
     return (card ? this.actions()(card) : []).filter((a) => a === 'Remove' || a === 'Withdraw');
@@ -655,6 +729,32 @@ export class SharedCardTray implements OnDestroy {
   readonly detailsImage = input<(card: SharedCardData) => ArtworkSource | null>(() => null);
   readonly artwork = input.required<(card: SharedCardData) => ArtworkSource | null>();
   readonly identity = input('');
+  private readonly filtersPanel = viewChild<ElementRef<HTMLDetailsElement>>('filtersPanel');
+  readonly titleFilter = linkedSignal({ source: this.identity, computation: () => '' });
+  readonly typeFilter = linkedSignal({ source: this.identity, computation: () => '' });
+  readonly modeFilter = linkedSignal({ source: this.identity, computation: () => '' });
+  readonly backFilter = linkedSignal({ source: this.identity, computation: () => '' });
+  readonly types = computed(() => [...new Set(this.cards().map((card) => card.visible.type))].sort());
+  readonly filtersActive = computed(() =>
+    !!(this.titleFilter() || this.typeFilter() || this.modeFilter() || this.backFilter()),
+  );
+  readonly matchingCards = computed(() => {
+    const title = this.titleFilter().toLowerCase();
+    const type = this.typeFilter();
+    const mode = this.modeFilter();
+    const back = this.backFilter();
+    return this.cards().filter((card) =>
+      card.visible.title.toLowerCase().includes(title) &&
+      (!type || card.visible.type === type) &&
+      (!mode || card.mode === mode) &&
+      (!back || card.backRevealed === (back === 'revealed')),
+    );
+  });
+  private readonly filteredCovers = linkedSignal({
+    source: () => [this.identity(), this.titleFilter(), this.typeFilter(), this.modeFilter(), this.backFilter()],
+    computation: (): Record<string, string> => ({}),
+  });
+
   readonly actions = input<(card: SharedCardData) => string[]>(() => []);
   readonly disabled = input(false);
   readonly command = output<{ card: SharedCardData; action: string }>();
@@ -691,6 +791,7 @@ export class SharedCardTray implements OnDestroy {
       this.all()?.nativeElement.close();
       this.editor()?.nativeElement.close();
       this.browsed.set({});
+      untracked(() => this.filtersPanel()?.nativeElement.removeAttribute('open'));
     });
     effect(() => {
       const cards = this.cards(),
@@ -750,21 +851,30 @@ export class SharedCardTray implements OnDestroy {
   members(pile: string | null) {
     return this.cards().filter((c) => (c.pile || null) === pile);
   }
+  clearFilters() {
+    this.titleFilter.set('');
+    this.typeFilter.set('');
+    this.modeFilter.set('');
+    this.backFilter.set('');
+  }
+  visibleMembers(pile: string | null) {
+    return this.matchingCards().filter((card) => (card.pile || null) === pile);
+  }
   cover(pile: SharedPile) {
-    const cards = this.members(pile.id),
-      local = this.browsed()[pile.id];
-    return (
-      cards.find((c) => c.id === (this.organizer() ? pile.cover : local || pile.cover)) ||
-      cards.find((c) => c.id === pile.cover) ||
-      cards[0]
-    );
+    const cards = this.visibleMembers(pile.id);
+    const local = this.organizer() ? pile.cover : this.browsed()[pile.id] || pile.cover;
+    const preferred = this.filtersActive() ? this.filteredCovers()[pile.id] || local : local;
+    return cards.find((card) => card.id === preferred) ||
+      cards.find((card) => card.id === pile.cover) || cards[0];
   }
   cycle(pile: SharedPile, delta: number) {
-    const cards = this.members(pile.id),
-      current = this.cover(pile);
-    if (!current || !cards.length) return;
+    const cards = this.visibleMembers(pile.id);
+    const current = this.cover(pile);
+    if (!current) return;
     const card = cards[(cards.indexOf(current) + delta + cards.length) % cards.length];
-    if (this.organizer()) this.emit({ kind: 'COVER', pile: pile.id, card: card.id });
+    if (this.filtersActive())
+      this.filteredCovers.update((value) => ({ ...value, [pile.id]: card.id }));
+    else if (this.organizer()) this.emit({ kind: 'COVER', pile: pile.id, card: card.id });
     else this.browsed.update((value) => ({ ...value, [pile.id]: card.id }));
   }
   order(pile: SharedPile, index: number) {

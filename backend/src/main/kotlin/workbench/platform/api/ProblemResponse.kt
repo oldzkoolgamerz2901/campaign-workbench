@@ -9,5 +9,6 @@ data class ProblemResponse(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val status: Int,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val detail: String,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val code: String,
+    val confirmation: String? = null,
     val correlationId: String? = null,
 )

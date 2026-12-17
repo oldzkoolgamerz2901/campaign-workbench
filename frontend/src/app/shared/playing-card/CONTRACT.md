@@ -19,3 +19,8 @@ Sources CFP-R1.1–R1.2 and CD2 layout/backend/browser checks provide the refine
 - **CFP-R3.4** — Optional stats shall appear on the back alongside independent back text using complete coherent groups and fixed typography. One Details window shall retain all permitted stat values and authored order. Withheld stats shall be absent from presentation and layout inputs. Stat-free cards shall retain their existing presentation.
 
 CD5 traceability: `StructuredStatsLayoutTest`, `StructuredStatsIntegrationTest`, the stats-enhanced Sharing projection lifecycle test, `playing-card.spec.ts`, `writing-state.spec.ts`, `structured-stats.spec.ts` and canonical renderer fixtures. Formal evidence is recorded separately in `docs/verification.md`.
+
+- **CFP-R4.1** — A full card shall keep one Flip target at its top-right edge across both faces and while other controls appear or disappear. Pointer and touch users shall be able to flip again at the same spot once the animation finishes. Keyboard activation shall retain focus on Flip.
+- **CFP-R4.2** — Hide/Show text, Details and Flip shall use compact, high-contrast icons, 44 × 44 CSS-pixel targets, accessible action names and hover and keyboard-focus tooltips. Their positions shall preserve the canonical face, typography, and content capacity. They shall not activate document reading, card or pile selection, expansion, dragging or movement.
+
+C14 implements UX-02–04 across full cards, including projected Play and Sharing actions where supported. Thumbnails and catalogue rows are outside this scope. C14 coverage extends `card-flip.spec.ts`, `card-geometry.spec.ts` and `sharing-gestures.spec.ts`. Conditional Details, layout and disclosure remain covered by CFP-R2 and CFP-R3 checks.

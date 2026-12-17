@@ -12,6 +12,12 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/campaigns/{campaign}/sessions", produces = ["application/json"])
 class PreparationController(private val service: PreparationService) {
+    @PostMapping("/{id}/items/{item}/link")
+    @Operation(operationId = "linkSessionItem")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = SessionData::class))])
+    fun link(@PathVariable campaign: UUID, @PathVariable id: UUID, @PathVariable item: UUID,
+        @RequestBody request: AddDraft) = service.link(campaign, id, item, request).response()
+
     @Operation(operationId = "listSessions")
     @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = SessionList::class))])
     @ApiResponse(responseCode = "400", content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemResponse::class))])
@@ -20,6 +26,17 @@ class PreparationController(private val service: PreparationService) {
     @ApiResponse(responseCode = "422", content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemResponse::class))])
     @GetMapping
     fun list(@PathVariable campaign: UUID) = service.list(campaign).response()
+    @GetMapping("/using-card/{card}")
+    @Operation(operationId = "sessionsUsingCard")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = SessionList::class))])
+    fun usingCard(@PathVariable campaign: UUID, @PathVariable card: UUID) = service.usingCards(campaign, setOf(card)).response()
+
+    @PostMapping("/using-cards")
+    @Operation(operationId = "sessionsUsingCards")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = SessionList::class))])
+    fun usingCards(@PathVariable campaign: UUID, @RequestBody cards: List<UUID>) =
+        service.usingCards(campaign, cards.toSet()).response()
+
     @Operation(operationId = "createSession")
     @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = SessionData::class))])
     @ApiResponse(responseCode = "400", content = [Content(mediaType = "application/problem+json", schema = Schema(implementation = ProblemResponse::class))])

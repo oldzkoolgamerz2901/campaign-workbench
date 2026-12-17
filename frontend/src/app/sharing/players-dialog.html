@@ -1,0 +1,48 @@
+<dialog #dialog aria-labelledby="players-title">
+  <div class="section-title">
+    <h2 id="players-title">Players</h2>
+    <button matButton type="button" [disabled]="busy()" (click)="nameRequested.emit(null)">
+      Add player
+    </button>
+  </div>
+  @for (player of players(); track player.id) {
+    <div class="player-row">
+      <div>
+        <strong>{{ player.displayName }}</strong
+        ><small
+          >{{ player.active ? 'Active' : 'Inactive' }} · {{ player.pairedDevices }} paired
+          devices</small
+        >
+      </div>
+      <div class="player-actions">
+        <button
+          matButton
+          type="button"
+          [disabled]="busy() || !canPair() || !player.active"
+          (click)="pairRequested.emit(player)"
+        >
+          Pair device
+        </button>
+        <details workbenchActionMenu #menu="workbenchActionMenu">
+          <summary [attr.aria-label]="'Manage ' + player.displayName">Manage</summary>
+          <div class="menu">
+            <button matButton type="button" [disabled]="busy()" (click)="menu.select(); nameRequested.emit(player)">
+              Rename</button
+            ><button matButton type="button" [disabled]="busy()" (click)="menu.select(); activeRequested.emit(player)">
+              {{ player.active ? 'Deactivate' : 'Reactivate' }}</button
+            ><button matButton type="button" [disabled]="busy()" (click)="menu.select(); devicesRequested.emit(player)">
+              Manage devices
+            </button>
+            <button matButton type="button" class="error" [disabled]="busy()" (click)="menu.select(); deleteRequested.emit(player)">
+              Delete player
+            </button>
+          </div>
+        </details>
+      </div>
+    </div>
+  } @empty {
+    <p class="muted">Add a player using their display name.</p>
+  }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  <button #closeButton matButton type="button" autofocus (click)="close()">Close players</button>
+</dialog>

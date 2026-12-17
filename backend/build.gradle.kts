@@ -101,3 +101,11 @@ tasks.register<JavaExec>("checkDevStartup") {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get())) })
     args(rootDir.parentFile.absolutePath, gradle.gradleHomeDir!!.absolutePath)
 }
+
+tasks.processResources {
+    from("../Enemies") {
+        include("**/*.md")
+        exclude("**/README.md", "**/scans/**")
+        into("enemies")
+    }
+}

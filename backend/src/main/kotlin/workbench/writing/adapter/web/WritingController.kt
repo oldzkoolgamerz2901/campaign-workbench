@@ -36,6 +36,17 @@ class WritingController(private val service: WritingService, private val exports
     @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = DraftList::class))])
     fun list(@PathVariable campaign: UUID) = service.list(campaign).response()
 
+    @GetMapping("/enemies")
+    @Operation(operationId = "listEnemies")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = EnemyList::class))])
+    fun enemies(@PathVariable campaign: UUID) = service.listEnemies(campaign).response()
+
+    @GetMapping("/enemies/{enemyId}")
+    @Operation(operationId = "getEnemyStats")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = DraftStats::class))])
+    fun enemyStats(@PathVariable campaign: UUID, @PathVariable enemyId: String) =
+        service.enemyStats(campaign, enemyId).response()
+
     @PostMapping
     @Operation(operationId = "createDraft")
     @RequestBody(required = true, content = [Content(mediaType = "application/json", schema = Schema(implementation = CreateDraft::class))])
@@ -55,8 +66,8 @@ class WritingController(private val service: WritingService, private val exports
 
     @DeleteMapping("/{id}", produces = ["application/json", "application/problem+json"])
     @Operation(operationId = "deleteDraft")
-    @ApiResponse(responseCode = "204", description = "Working draft deleted; retained history and prepared copies are unchanged.")
-    fun delete(@PathVariable campaign: UUID, @PathVariable id: UUID, @RequestParam revision: Long): ResponseEntity<*> = service.delete(campaign, id, revision).fold(
+    @ApiResponse(responseCode = "204", description = "Card and linked memberships deleted. Retained history is unchanged.")
+    fun delete(@PathVariable campaign: UUID, @PathVariable id: UUID, @RequestParam revision: Long, @RequestParam(required = false) confirmation: String?): ResponseEntity<*> = service.delete(campaign, id, revision, confirmation).fold(
         { Either.Left(it).response() }, { ResponseEntity.noContent().build<Void>() })
 
     @PostMapping("/{id}/preview")

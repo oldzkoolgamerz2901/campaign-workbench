@@ -22,11 +22,18 @@ class CardLifecycleService(private val campaigns: Campaigns, private val identit
         ensure(current.recipient==player.player && current.card.mode==SharingMode.INVENTORY) { conflict() }
         cards.transition(campaign,card,current.recipient,"DISCARDED","DISCARDED",clock.now()).forPlayer()
     } }
-    fun revealBack(campaign: UUID, card: UUID) = tx.run { either {
+    fun revealBack(campaign: UUID, card: UUID) = reveal(campaign, card) { state, _ -> state.revealBack() }
+    fun revealStats(campaign: UUID, card: UUID) = reveal(campaign, card) { state, hasStats -> state.revealStats(hasStats) }
+
+    private fun reveal(campaign: UUID, card: UUID, advance: (BackDisclosure, Boolean) -> BackDisclosure?) = tx.run { either {
         campaigns.configuration(campaign).bind()
         val current = active(campaign, card).card
-        val disclosure = if (current.backRevealed) BackDisclosure.REVEALED else BackDisclosure.UNREVEALED
-        if (disclosure.reveal() == disclosure) current else cards.reveal(campaign, card, clock.now())
+        val hasStats = current.visible.stats != null
+        val state = ensureNotNull(BackDisclosure.initial(current.backRevealed, current.statsRevealed == true, hasStats)) { conflict() }
+        val next = ensureNotNull(advance(state, hasStats)) {
+            Failure.Conflict("sharing.disclosure", "Revealing stats requires a revealed back and a card with stats.")
+        }
+        if (next == state) current else cards.reveal(campaign, card, next, clock.now())
     } }
     fun transfer(campaign: UUID, card: UUID, request: TransferSharedCard) = tx.run { either {
         campaigns.configuration(campaign).bind()
@@ -45,17 +52,7 @@ class CardLifecycleService(private val campaigns: Campaigns, private val identit
         val state=if(current.card.mode==SharingMode.INVENTORY) "DISCARDED" else "WITHDRAWN"
         cards.transition(campaign,card,current.recipient,state,state,clock.now())
     } }
-    fun restore(campaign: UUID, card: UUID) = tx.run { either {
-        campaigns.configuration(campaign).bind()
-        val current=ensureNotNull(cards.retained(campaign,card)) { conflict() }
-        ensure(current.state!="ACTIVE") { conflict() }
-        cards.transition(campaign,card,current.recipient,"ACTIVE","RESTORED",clock.now())
-    } }
-    fun removed(campaign: UUID) = tx.run { either {
-        campaigns.configuration(campaign).bind()
-        RemovedSharedCards(cards.removed(campaign))
-    } }
-    private fun Raise<Failure>.active(campaign: UUID, card: UUID): RemovedSharedCard {
+    private fun Raise<Failure>.active(campaign: UUID, card: UUID): RetainedSharedCard {
         val current=ensureNotNull(cards.retained(campaign,card)) { conflict() }
         ensure(current.state=="ACTIVE") { conflict() }
         return current

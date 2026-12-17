@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-test('authors a separate back, reports physical fit and preserves frozen and recovered text', async ({
+test('authors a separate back, reports physical fit and refreshes linked and recovered text', async ({
   page,
   request,
 }, info) => {
@@ -41,7 +41,7 @@ test('authors a separate back, reports physical fit and preserves frozen and rec
     await expect(back).toBeVisible();
     await back.fill('Long back line\n'.repeat(30));
     await expect(back).toHaveValue('Long back line\n'.repeat(30));
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     await expect(back).toHaveValue('Long back line\n'.repeat(30));
     await page.getByText('Check physical card fit', { exact: true }).click();
     await expect(page.getByRole('region', { name: 'Physical card fit' })).toContainText(
@@ -74,13 +74,13 @@ test('authors a separate back, reports physical fit and preserves frozen and rec
     await expect(details.locator('[data-details-back]')).toHaveText('Long back line\n'.repeat(30));
     await page.keyboard.press('Escape');
     await expect(fullCard.getByRole('button', { name: 'Details', exact: true })).toBeFocused();
-    // Use a second session to inspect a separately frozen short revision.
+    // Use a second session to check that both memberships follow the same card.
     session = await (await request.post(`/api/campaigns/${campaign.id}/sessions`, {
       data: { title: 'Short back test', objective: '' },
     })).json();
     const text = 'Motivation\nProtect the harbour.\n\n<script>literal text</script>';
     await back.fill(text);
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     const fit = page.getByRole('region', { name: 'Physical card fit' });
     await expect(fit).toContainText('Both sides fit on the card.');
     await fit.getByRole('button', { name: 'Back layout', exact: true }).click();
@@ -111,14 +111,14 @@ test('authors a separate back, reports physical fit and preserves frozen and rec
     const frozen = (await added.json()).session;
     expect(frozen.items[0].capturedSource.classification.metadata.backText).toBe(text);
     await back.fill('Changed working back.');
-    await expect(page.getByLabel('Draft save status')).toHaveText('Saved');
+    await expect(page.getByLabel('Card save status')).toHaveText('Saved');
     expect(
       (await (await request.get(`/api/campaigns/${campaign.id}/sessions/${session.id}`)).json())
         .items[0].capturedSource.classification.metadata.backText,
-    ).toBe(text);
+    ).toBe('Changed working back.');
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&view=prepare`);
     await page.getByText('Card back text', { exact: true }).click();
-    await expect(page.locator('.source-page')).toContainText(text);
+    await expect(page.locator('.source-page')).toContainText('Changed working back.');
     // A standalone Writing recovery needs no live campaign material to retain the new field.
     const backup = await request.get(`/api/writing-recovery/campaigns/${campaign.id}/archive`);
     expect(backup.ok(), await backup.text()).toBe(true);

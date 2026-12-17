@@ -14,10 +14,11 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatMenuModule } from '@angular/material/menu';
+import { MaterialActionMenu } from '../shared/action-menu/action-menu';
 import { WorkbenchHeader, WorkbenchMode } from '../shared/workbench-header/workbench-header';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, firstValueFrom } from 'rxjs';
-import { SourceControllerService, CheckedLink, LibraryEntry } from '../../api/generated';
+import { SourceControllerService, CheckedLink, LibraryEntry, EnemySummary } from '../../api/generated';
 import { WritingExportPanel } from './writing-export-panel';
 import { LibraryState } from '../campaigns/library-state';
 import { CampaignControls } from '../campaigns/campaign-controls';
@@ -28,6 +29,7 @@ import { DraftReader } from './draft-reader';
 import { LibraryReferences } from '../campaigns/library-references';
 import { ResearchContext } from './research-context';
 import { REFERENCE_LIBRARY_STATE } from '../campaigns/library-references-state';
+import { EnemyPicker } from './enemy-picker';
 import { StatsEditor } from './stats-editor';
 import { WritingState } from './writing-state';
 
@@ -38,6 +40,7 @@ import { WritingState } from './writing-state';
     FormsModule,
     MatButtonModule,
     MatMenuModule,
+    MaterialActionMenu,
     WorkbenchHeader,
     CampaignControls,
     PlayingCard,
@@ -45,6 +48,7 @@ import { WritingState } from './writing-state';
     CardFitFeedback,
     DraftReader,
     WritingExportPanel,
+    EnemyPicker,
     StatsEditor,
     LibraryReferences,
   ],
@@ -64,6 +68,7 @@ export class WritingWorkspace implements OnDestroy {
   private readonly route = inject(ActivatedRoute);
   readonly ready = signal(false);
   readonly newOpen = signal(false);
+  readonly enemyAction = signal<'create' | 'load' | null>(null);
   readonly detailsOpen = signal(false);
   readonly exportOpen = signal(false);
   readonly previewOpen = this.research.panelOpen;
@@ -228,6 +233,7 @@ export class WritingWorkspace implements OnDestroy {
     this.library.beforeSelect = this.selectGuard;
     if (!this.library.campaigns().length) this.management.set(true);
     this.subscription = this.route.queryParamMap.subscribe((params) => {
+      this.enemyAction.set(null);
       const token = ++this.routeToken;
       const campaign = params.get('campaign') ?? this.library.selected()?.id;
       void this.loadCampaign(campaign, token).then(async () => {
@@ -305,10 +311,19 @@ export class WritingWorkspace implements OnDestroy {
     this.researchRequest++;
     await this.state.open(id);
   }
-  async create() {
+  async chooseEnemy(enemy: EnemySummary) {
+    const action = this.enemyAction();
+    this.enemyAction.set(null);
+    if (action === 'load') await this.state.loadEnemyStats(enemy);
+    if (action === 'create') await this.create(enemy.id);
+  }
+  async create(enemyId?: string) {
     this.researchRequest++;
-    await this.state.create(this.newType, this.template);
-    this.editorTab.set('document');
+    const created = enemyId
+      ? await this.state.create('npc', false, enemyId)
+      : await this.state.create(this.newType, this.template);
+    if (!created) return;
+    this.editorTab.set(enemyId ? 'card' : 'document');
     this.full.set(false);
     this.newOpen.set(false);
   }

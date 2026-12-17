@@ -22,6 +22,12 @@ class SharingService(private val campaigns: Campaigns, private val store: Sharin
         ensure(name.isNotEmpty() && name.length <= 200) { Failure.Invalid("sharing.player-name", "Enter a player name of 1–200 characters.") }
         CampaignPlayer(UUID.randomUUID(), campaign, name, true).also(store::put).data()
     } }
+    fun delete(campaign: UUID, player: UUID) = tx.run { either {
+        campaigns.configuration(campaign).bind()
+        ensureNotNull(store.player(campaign, player)) { missing() }
+        store.deletePlayer(campaign, player)
+        players(campaign).bind()
+    } }
     fun activate(campaign: UUID, player: UUID, active: Boolean) = tx.run { either {
         campaigns.configuration(campaign).bind()
         val current = ensureNotNull(store.player(campaign, player)) { missing() }
@@ -76,7 +82,7 @@ class SharingService(private val campaigns: Campaigns, private val store: Sharin
         ensure(store.consume(campaign, hash, now)) { unauthorized() }
         val credential = secrets.generate()
         val device = PairedDevice(UUID.randomUUID(), campaign, player.id, requireNotNull(secrets.hash(credential)), now, now, null)
-        store.put(device)
+        store.insert(device)
         PairingResult(credential, identity(player, device))
     } }
     override fun identify(campaign: UUID, credential: String?) = tx.run { either {
@@ -86,7 +92,7 @@ class SharingService(private val campaigns: Campaigns, private val store: Sharin
         ensure(device.revokedAt == null) { unauthorized() }
         val player = ensureNotNull(store.player(campaign, device.player)) { unauthorized() }
         ensure(player.active) { inactive() }
-        store.put(device.copy(lastSeenAt = clock.now()))
+        ensure(store.touch(device, clock.now())) { unauthorized() }
         identity(player, device)
     } }
     fun devices(campaign: UUID, player: UUID) = tx.run { either {
@@ -94,13 +100,13 @@ class SharingService(private val campaigns: Campaigns, private val store: Sharin
         ensureNotNull(store.player(campaign, player)) { missing() }
         PlayerDevices(store.devices(campaign, player).map { it.data() })
     } }
-    fun revoke(campaign: UUID, device: UUID) = tx.run { either {
+    fun deleteDevice(campaign: UUID, player: UUID, device: UUID) = tx.run { either {
         campaigns.configuration(campaign).bind()
-        val current = ensureNotNull(store.device(campaign, device)) { missing() }
-        current.copy(revokedAt = current.revokedAt ?: clock.now()).also(store::put).data()
+        ensure(store.deleteDevice(campaign, player, device)) { missing() }
+        PlayerDevices(store.devices(campaign, player).map { it.data() })
     } }
     private fun CampaignPlayer.data() = CampaignPlayerData(id, campaign, displayName, active)
-    private fun PairedDevice.data() = DeviceData(id, player, createdAt.toString(), lastSeenAt.toString(), revokedAt?.toString())
+    private fun PairedDevice.data() = DeviceData(id, player, createdAt.toString(), lastSeenAt.toString())
     private fun identity(player: CampaignPlayer, device: PairedDevice) = PlayerIdentity(player.campaign, player.id, device.id, player.displayName)
     private fun unauthorized() = Failure.Unauthenticated("sharing.credential", "Pairing or device credential is invalid, expired or no longer available.")
     private fun inactive() = Failure.Forbidden("sharing.player-inactive", "This player is inactive.")

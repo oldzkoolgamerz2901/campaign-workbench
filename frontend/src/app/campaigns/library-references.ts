@@ -49,8 +49,7 @@ import { REFERENCE_LIBRARY_STATE } from './library-references-state';
                 {{ entry.title }} · {{ entry.classification?.metadata?.type ?? 'Unclassified' }}
               </button>
               <small
-                >{{ entry.classification?.metadata?.status ?? 'No valid metadata' }} ·
-                {{ entry.ready ? 'Ready to prepare' : 'Not preparable' }}</small
+                >{{ entry.ready ? 'Ready to prepare' : 'Not preparable' }}</small
               >
               @if (!entry.classification?.metadata || entry.classification?.issues?.length) {
                 <small>Incomplete / classification issues</small>
@@ -95,11 +94,7 @@ import { REFERENCE_LIBRARY_STATE } from './library-references-state';
         @if (allowAdd()) {
           @if (state.status()?.matches?.length) {
             <p>
-              {{
-                state.status()?.state === 'UPDATE_AVAILABLE'
-                  ? 'Prepared · Update available'
-                  : 'Already in session'
-              }}
+              In session
             </p>
             @for (match of state.status()?.matches; track match.item; let i = $index) {
               <button matButton [disabled]="busy()" (click)="prepared.emit(match.item)">

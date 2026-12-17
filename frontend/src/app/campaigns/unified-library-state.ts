@@ -1,3 +1,4 @@
+import { markdownSummary } from './markdown-status';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -69,7 +70,9 @@ export class UnifiedLibraryState {
   readonly reading = signal(false);
   readonly adding = signal(false);
   readonly editing = signal(false);
-  readonly refreshing = signal(false);
+  private readonly sourceOperation = signal<'refresh' | 'reopen' | null>(null);
+  readonly refreshing = computed(() => this.sourceOperation() === 'refresh');
+  readonly sourceBusy = computed(() => this.sourceOperation() !== null);
   readonly stale = signal(false);
   readonly assemblyRunning = signal(false);
   readonly assembly = signal<{ entry: LibraryEntry; status: 'pending' | 'completed' | 'failed' }[]>(
@@ -352,12 +355,14 @@ export class UnifiedLibraryState {
     }
   }
   async reopen() {
+    if (this.sourceBusy()) return;
+    this.sourceOperation.set('reopen');
     const key = this.selectedEntry()?.key,
       campaign = this.campaign(),
       epoch = this.epoch;
-    await this.reload();
-    if (epoch !== this.epoch) return;
     try {
+      await this.reload();
+      if (epoch !== this.epoch) return;
       const all = await firstValueFrom(
         this.api.listLibraryCards(campaign, ...allCriteria, 'body', false, json),
       );
@@ -372,24 +377,36 @@ export class UnifiedLibraryState {
       }
     } catch (error) {
       if (epoch === this.epoch) this.fail(error);
+    } finally {
+      this.sourceOperation.set(null);
     }
   }
+  async markdownCatalogue() {
+    const catalogue = await firstValueFrom(
+      this.api.listLibraryCards(this.campaign(), ...allCriteria, 'body', false, json),
+    );
+    if ((catalogue.capture ?? null) !== this.capture()) throw new Error('The capture changed. Refresh Markdown again.');
+    return catalogue.entries ?? [];
+  }
   async refresh() {
-    if (this.refreshing()) return;
+    if (this.sourceBusy()) return;
     const campaign = this.campaign();
-    this.refreshing.set(true);
+    this.sourceOperation.set('refresh');
+    this.error.set('');
+    this.notice.set('');
     try {
       await firstValueFrom(this.sourcesApi.refreshLibrary(campaign));
       if (campaign !== this.campaign()) return;
       this.stale.set(!!this.document());
       await this.reload();
-      this.notice.set(
-        'Sources refreshed. Reload the selected document before editing or adding it.',
-      );
+      if (campaign !== this.campaign() || this.error()) return;
+      const filtered = this.query() || Object.values(this.filters()).some(value => Array.isArray(value) ? value.length : value);
+      const entries = filtered ? await this.markdownCatalogue() : this.entries();
+      if (campaign === this.campaign()) this.notice.set('Markdown refreshed. ' + markdownSummary(entries) + '.');
     } catch (error) {
       if (campaign === this.campaign()) this.fail(error);
     } finally {
-      this.refreshing.set(false);
+      this.sourceOperation.set(null);
     }
   }
   async add(): Promise<boolean> {
@@ -509,7 +526,7 @@ export class UnifiedLibraryState {
         const choice = this.assembly()[index];
         if (choice.status === 'completed') continue;
         try {
-          // Reconcile uncertain results before retry; never replace an existing frozen card.
+          // Reconcile uncertain results before retry; reuse existing membership.
           const catalogue = await firstValueFrom(
             this.sessionApi.listSessionLibraryCards(
               pin.campaign,

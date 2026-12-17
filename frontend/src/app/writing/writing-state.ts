@@ -1,3 +1,4 @@
+import { confirmCardChange } from './confirm-card-change';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -6,6 +7,7 @@ import {
   ArtworkControllerService,
   DraftData,
   DraftFields,
+  EnemySummary,
   DraftPreview,
   AuthoringCatalog,
   ExportInspection,
@@ -193,36 +195,91 @@ export class WritingState {
       if (token === this.generation) this.loading.set(false);
     }
   }
-  async create(type: string, template: boolean) {
-    if (this.deleting()) return;
+  readonly loadingStats = signal(false);
+
+  async loadEnemyStats(enemy: EnemySummary) {
+    const draft = this.current();
+    if (!draft || draft.fields.type !== 'npc' || this.loadingStats() || this.loading() ||
+        this.deleting() || this.deleteFailed() || this.conflict()) return;
+    if (draft.fields.stats && !window.confirm(`Replace all existing stats with ${enemy.name} stats?`)) return;
+    const token = this.generation, edit = this.editNumber;
+    const current = () => token === this.generation && draft.id === this.current()?.id &&
+      !this.deleting() && !this.deleteFailed() && !this.conflict();
+    this.loadingStats.set(true);
+    try {
+      const stats = await firstValueFrom(
+        this.api.getEnemyStats(draft.campaign, enemy.id, 'body', false, this.json),
+      );
+      if (!current()) return;
+      if (edit !== this.editNumber) {
+        this.notice.set('The card changed while loading. Select the enemy again to import stats.');
+        return;
+      }
+      this.notice.set('');
+      this.edit({ stats });
+    } catch (e) {
+      if (current()) this.notice.set('Stats unchanged. ' + this.message(e));
+    } finally {
+      this.loadingStats.set(false);
+    }
+  }
+
+  async create(type: string, template: boolean, enemyId?: string) {
+    if (this.deleting()) return false;
     const campaign = this.campaign(),
       origin = this.generation;
-    if (!campaign) return;
+    if (!campaign) return false;
     this.loading.set(true);
     if (!(await this.allowLeave())) {
       if (origin === this.generation) this.loading.set(false);
-      return;
+      return false;
     }
-    if (origin !== this.generation || campaign !== this.campaign()) return;
+    if (origin !== this.generation || campaign !== this.campaign()) return false;
     const token = ++this.generation;
     this.loading.set(true);
     this.error.set('');
     try {
       const draft = await firstValueFrom(
-        this.api.createDraft(campaign, { type, template }, 'body', false, this.json),
+        this.api.createDraft(campaign, { type, template, enemyId }, 'body', false, this.json),
       );
-      if (token !== this.generation) return;
+      if (token !== this.generation) return false;
       this.drafts.update((ds) => [...ds, draft]);
       this.group.set(type);
       this.filterTag.set('');
       this.draftQuery.set('');
       this.install(draft);
+      return true;
     } catch (e) {
       if (token === this.generation) this.error.set(this.message(e));
+      return false;
     } finally {
       if (token === this.generation) this.loading.set(false);
     }
   }
+  // A Library import can finish while Write still holds the previous saved card.
+  acceptMarkdownUpdate(saved: DraftData, reviewedRevision: number) {
+    if (this.campaign() !== saved.campaign) return;
+    const active = this.current();
+    if (active?.id === saved.id) {
+      if (
+        active.revision >= saved.revision ||
+        active.revision > reviewedRevision ||
+        this.status() !== 'saved' ||
+        this.loading() ||
+        this.deleting() ||
+        this.deleteFailed() ||
+        this.conflict()
+      ) return;
+      this.install(saved);
+    } else {
+      this.drafts.update((cards) =>
+        cards.map((card) =>
+          card.id === saved.id && card.revision <= reviewedRevision ? saved : card,
+        ),
+      );
+    }
+  }
+
   private install(draft: DraftData) {
     this.deleteFailed.set(false);
     this.notice.set('');
@@ -285,22 +342,25 @@ export class WritingState {
         const deferredDetails = imageAction === 'replace' && detailsAction === 'replace';
         const metadata = { revision: draft.revision, fields: draft.fields, imageAction,
           detailsImageAction: deferredDetails ? 'keep' : detailsAction };
-        const saved = await firstValueFrom(
-          imageAction === 'replace' && this.artworkFile
-            ? this.artworkApi.replaceDraftArtwork(
-                draft.campaign,
-                draft.id,
-                JSON.stringify(metadata),
-                this.artworkFile,
-                'body',
-                false,
-                this.json,
-              )
-            : detailsAction === 'replace' && this.detailsImageFile
-              ? this.artworkApi.replaceDraftDetailsImage(draft.campaign, draft.id,
-                  JSON.stringify(metadata), this.detailsImageFile, 'body', false, this.json)
-              : this.api.saveDraft(draft.campaign, draft.id, metadata, 'body', false, this.json),
-        );
+        const artwork = this.artworkFile, details = this.detailsImageFile;
+        const result = await confirmCardChange((confirmation) => {
+          const command = confirmation ? { ...metadata, confirmation } : metadata;
+          if (imageAction === 'replace' && artwork)
+            return this.artworkApi.replaceDraftArtwork(draft.campaign, draft.id,
+              JSON.stringify(command), artwork, 'body', false, this.json);
+          if (detailsAction === 'replace' && details)
+            return this.artworkApi.replaceDraftDetailsImage(draft.campaign, draft.id,
+              JSON.stringify(command), details, 'body', false, this.json);
+          return this.api.saveDraft(draft.campaign, draft.id, command, 'body', false, this.json);
+        }, () => token === this.generation && edit === this.editNumber && !this.deleting());
+        if (!result) {
+          if (token !== this.generation) return false;
+          if (edit !== this.editNumber) continue;
+          this.status.set('failed');
+          this.error.set('Type change cancelled. Local edits are retained. Restore the previous type or retry.');
+          return false;
+        }
+        const saved = result.value;
         if (token !== this.generation || this.current()?.id !== draft.id) return false;
         this.persisted = saved;
         if (imageChange === this.artworkChange) this.clearArtwork();
@@ -322,7 +382,7 @@ export class WritingState {
         if (token === this.generation) {
           this.status.set('failed');
           this.error.set(this.message(e));
-          this.conflict.set(e instanceof HttpErrorResponse && e.status === 409);
+          this.conflict.set(e instanceof HttpErrorResponse && e.status === 409 && e.error?.code !== 'preparation.changed-impact');
         }
         return false;
       }
@@ -337,7 +397,7 @@ export class WritingState {
     const title = draft.fields.title || 'Untitled draft';
     if (
       !window.confirm(
-        `Delete “${title}”? The working draft and unsaved edits will be permanently deleted. Retained exports, approved revisions, prepared session copies and campaign files stay unchanged. There is no undo.`,
+        `Delete “${title}”? The card and unsaved edits will be permanently deleted. Linked session items require separate confirmation. Shared copies, campaign files and history stay unchanged. There is no undo.`,
       )
     )
       return false;
@@ -354,9 +414,18 @@ export class WritingState {
         this.status.set('failed');
         return false;
       }
-      await firstValueFrom(
-        this.api.deleteDraft(draft.campaign, draft.id, this.current()!.revision),
+      const revision = this.current()!.revision;
+      const result = await confirmCardChange(
+        (confirmation) => confirmation
+          ? this.api.deleteDraft(draft.campaign, draft.id, revision, confirmation)
+          : this.api.deleteDraft(draft.campaign, draft.id, revision),
+        () => token === this.generation && this.current()?.id === draft.id,
       );
+      if (!result) {
+        if (token === this.generation && this.status() === 'dirty')
+          this.timer = setTimeout(() => void this.flush(), 500);
+        return false;
+      }
       if (token !== this.generation || this.current()?.id !== draft.id) return false;
       this.generation++;
       this.clearTimers();
@@ -375,13 +444,13 @@ export class WritingState {
       this.conflict.set(false);
       this.deleteFailed.set(false);
       this.status.set('saved');
-      this.notice.set(`Deleted “${title}”. Retained history and prepared copies are unchanged.`);
+      this.notice.set(`Deleted “${title}”. Shared copies and history are unchanged.`);
       return true;
     } catch (e) {
       if (token === this.generation && this.current()?.id === draft.id) {
         this.deleteFailed.set(true);
         this.status.set('failed');
-        this.conflict.set(e instanceof HttpErrorResponse && e.status === 409);
+        this.conflict.set(e instanceof HttpErrorResponse && e.status === 409 && e.error?.code !== 'preparation.changed-impact');
         this.error.set(
           `Deletion was not confirmed. ${this.message(e)} Local edits are retained; retry deletion or explicitly reload/discard. Automatic saving is paused.`,
         );
@@ -394,7 +463,7 @@ export class WritingState {
   async reload() {
     if (this.deleting()) return;
     const draft = this.current();
-    if (!draft || !window.confirm('Discard local draft edits and reload the saved version?'))
+    if (!draft || !window.confirm('Discard local card edits and reload the saved version?'))
       return;
     this.clearTimers();
     const token = ++this.generation;
@@ -416,7 +485,7 @@ export class WritingState {
   async allowLeave() {
     if (this.deleting()) return false;
     if (await this.flush()) return true;
-    if (!window.confirm('Your draft has unsaved changes. Discard local edits and leave?'))
+    if (!window.confirm('Your card has unsaved changes. Discard local edits and leave?'))
       return false;
     this.clearTimers();
     const saved = this.persisted;

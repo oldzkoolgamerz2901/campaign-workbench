@@ -13,6 +13,7 @@ sealed interface WritingImageOwner {
 interface WritingImageStore {
     fun put(owner: WritingImageOwner, image: ProcessedImage)
     fun metadata(owner: WritingImageOwner, hash: String): ImageMetadata?
+    fun derivativeHashes(owner: WritingImageOwner, hashes: Set<String>): Map<String, Map<ImageVariant, String>>
     fun original(owner: WritingImageOwner, hash: String): ImageBytes?
     fun derivative(owner: WritingImageOwner, hash: String, policy: Int, variant: ImageVariant): ImageDerivative?
     fun prune(owner: WritingImageOwner)

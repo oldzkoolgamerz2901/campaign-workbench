@@ -13,97 +13,123 @@
   (click)="selectCard($event)"
   (keydown)="activate($event)"
 >
-  @if (side() === 'front') {
-    <artwork-image [source]="artwork()" [local]="localArtwork()" />
-  }
-  @if (layout(); as geometry) {
-    <card-layout-renderer
-      [layout]="geometry"
-      [side]="side()"
-      [textVisible]="textVisible()"
-      [showStatus]="false"
-      [label]="side() === 'front' ? 'Card front: ' + title() : 'Card back: ' + title()"
-      (checked)="status.set($event)"
-    />
-  }
   <div
-    class="card-actions"
+    class="card-controls"
     data-card-actions
-    (mousedown)="$event.stopPropagation()"
-    (touchstart)="$event.stopPropagation()"
-    (click)="$event.stopPropagation()"
-  >
-    <ng-content select="[cardActions]" />
-  </div>
-  @if (side() === 'front') {
-    <button
-      class="text-visibility"
-      type="button"
-      [disabled]="disabled()"
-      [attr.aria-pressed]="textVisible()"
-      (pointerdown)="$event.stopPropagation()"
-      (mousedown)="$event.stopPropagation()"
-      (touchstart)="$event.stopPropagation()"
-      (keydown)="$event.stopPropagation()"
-      (click)="toggleText($event)"
-    >{{ textVisible() ? 'Hide text' : 'Show text' }}</button>
-  }
-  <button
-    #flipButton
-    class="flip"
-    type="button"
-    [disabled]="disabled()"
-    [attr.aria-label]="side() === 'front' ? 'Flip to back' : 'Flip to front'"
+    #controls
+    (keydown.escape)="controls.classList.add('hide-tooltips')"
+    (focusin)="controls.classList.remove('hide-tooltips')"
+    (pointerleave)="controls.classList.remove('hide-tooltips')"
     (pointerdown)="$event.stopPropagation()"
     (mousedown)="$event.stopPropagation()"
     (touchstart)="$event.stopPropagation()"
-    (click)="flip($event)"
+    (click)="$event.stopPropagation()"
+    (keydown)="$event.stopPropagation()"
   >
-    ↻
-  </button>
-  @if (status() !== 'ready' && (side() === 'back' || textVisible())) {
-    <div class="fallback" [class.front]="side() === 'front'">
-      @if (side() === 'back') {
-        <h3>{{ title() || 'Untitled card' }}</h3>
-        <p>{{ type() || 'Untyped' }}</p>
-      }
-      <p role="status">
-        {{
-          status() === 'checking'
-            ? 'Checking card layout…'
-            : status() === 'non-fitting' || status() === 'overflow'
-              ? 'This side does not fit.'
-              : 'Card layout unavailable.'
-        }}
-      </p>
-    </div>
-  }
-  @if (side() === 'front' && documentAvailable()) {
+    <div class="card-actions"><ng-content select="[cardActions]" /></div>
+    @if (side() === 'front') {
+      @let textAction = textVisible() ? 'Hide text' : 'Show text';
+      <button
+        class="text-visibility"
+        type="button"
+        [disabled]="disabled()"
+        [attr.aria-label]="textAction"
+        [attr.aria-pressed]="textVisible()"
+        (click)="toggleText($event)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+          <circle cx="12" cy="12" r="2.5" />
+          @if (textVisible()) { <path d="M4 3l16 18" /> }
+        </svg>
+        <span class="control-tooltip" aria-hidden="true">{{ textAction }}</span>
+      </button>
+    }
+    @if (detailsAvailable()) {
+      <button
+        class="details"
+        type="button"
+        [disabled]="disabled()"
+        aria-label="Details"
+        (click)="showDetails($event)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5m0-8h.01" />
+        </svg>
+        <span class="control-tooltip" aria-hidden="true">Details</span>
+      </button>
+    }
+    @let flipAction = side() === 'front' ? 'Flip to back' : 'Flip to front';
     <button
-      class="document"
+      #flipButton
+      class="flip"
       type="button"
       [disabled]="disabled()"
-      (pointerdown)="$event.stopPropagation()"
-      (mousedown)="$event.stopPropagation()"
-      (touchstart)="$event.stopPropagation()"
-      (click)="document($event)"
+      [attr.aria-label]="flipAction"
+      [attr.aria-disabled]="animating() ? 'true' : null"
+      (click)="flip($event)"
     >
-      Open full document <span aria-hidden="true">↗</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 5v5h-5m5 0a8 8 0 1 0 .1 4" />
+      </svg>
+      <span class="control-tooltip" aria-hidden="true">{{ flipAction }}</span>
     </button>
-  }
-  @if (detailsAvailable()) {
-    <button
-      class="details"
-      type="button"
-      [disabled]="disabled()"
-      (pointerdown)="$event.stopPropagation()"
-      (mousedown)="$event.stopPropagation()"
-      (touchstart)="$event.stopPropagation()"
-      (keydown)="$event.stopPropagation()"
-      (click)="showDetails($event)"
-    >Details</button>
-  }
+  </div>
+  <div class="card-face">
+    @if (side() === 'front') {
+      <artwork-image [source]="artwork()" [local]="localArtwork()" />
+    }
+    @if (layout(); as geometry) {
+      <card-layout-renderer
+        [layout]="geometry"
+        [side]="side()"
+        [textVisible]="textVisible()"
+        [showStatus]="false"
+        [label]="side() === 'front' ? 'Card front: ' + title() : 'Card back: ' + title()"
+        (checked)="status.set($event)"
+      />
+    }
+    @if (status() !== 'ready' && (side() === 'back' || textVisible())) {
+      <div class="fallback" [class.front]="side() === 'front'">
+        @if (side() === 'back') {
+          <h3>{{ title() || 'Untitled card' }}</h3>
+          <p>{{ type() || 'Untyped' }}</p>
+        }
+        <p role="status">
+          {{
+            status() === 'checking'
+              ? 'Checking card layout…'
+              : status() === 'non-fitting' || status() === 'overflow'
+                ? 'This side does not fit.'
+                : 'Card layout unavailable.'
+          }}
+        </p>
+      </div>
+    }
+    @if (side() === 'front' && documentAvailable()) {
+      <button
+        class="document"
+        type="button"
+        [disabled]="disabled()"
+        (pointerdown)="$event.stopPropagation()"
+        (mousedown)="$event.stopPropagation()"
+        (touchstart)="$event.stopPropagation()"
+        (click)="document($event)"
+      >
+        Open full document <span aria-hidden="true">↗</span>
+      </button>
+    }
+  </div>
 </article>
+<div
+  class="card-footer-actions"
+  (pointerdown)="$event.stopPropagation()"
+  (mousedown)="$event.stopPropagation()"
+  (touchstart)="$event.stopPropagation()"
+  (click)="$event.stopPropagation()"
+  (keydown)="$event.stopPropagation()"
+><ng-content select="[cardFooterActions]" /></div>
 <dialog
   #sideReader
   aria-label="Card details"
