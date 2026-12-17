@@ -23,7 +23,7 @@ A capability contract specifies **observable, approved behaviour** owned by one 
 ## Trace and review
 - Map each behavioural ID to named existing backend or frontend tests and relevant assertions; explicitly mark gaps.
 - A literal requirement ID in a test label or comment only proves **discoverability**, not correct coverage.
-- Use existing Kotest, Vitest, Playwright, Modulith and ArchUnit checks. The existing build is the technical oracle; independent formal verification still requires its own approval.
+- Use existing Kotest, Vitest, Playwright, Modulith and ArchUnit checks. Follow completed implementation with formal verification under the same increment approval. Record the assessment separately from developer checks and present it for owner acceptance.
 - Check that no contracted behaviour or accepted decision was lost, that no unrelated module changed, and that the agent did not grant itself authorization.
 
 ## Boundary

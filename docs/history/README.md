@@ -1,16 +1,23 @@
 # Documentation history
 
-These records preserve decisions, rejected alternatives, old requirements context, failures/corrections and evidence for future investigation. They do not grant execution authorization. Current entry points are the [implementation plan](../implementation-plan.md), [specification](../product-specification.md), [verification](../verification.md) and [future work](../future-work.md).
+Open the [product specification](../product-specification.md), [implementation plan](../implementation-plan.md) or [verification](../verification.md) for active work. Use this index when a task needs earlier approved wording, rejected alternatives, exact test evidence or a supersession trail. The pinned records reflect their original dates and contain historical planning and acceptance statements.
 
 | Record | Purpose |
 | --- | --- |
-| [Implementation plan snapshot](implementation-plan-2026-10-24.md) | Complete plan before this cleanup, including accepted decisions and superseded proposals; current guidance links to relevant accepted sections |
-| [Verification snapshot](verification-2026-10-24.md) | Complete formal records, including initial failures and corrective assessments |
-| [README snapshot](readme-2026-10-24.md) | Complete earlier delivery notices, operating instructions and limitations |
-| [Detailed earlier usage](usage-2026-10-24.md) | Source, Writing, recovery and preparation instructions retained for detail; some controls are historical |
-| [Completed developer records](../implementation-history.md) | Original increment-specific implementation evidence and rationale |
-| [Original Playthrough plan](../playthrough-implementation-plan.md) | Historical P sequence, superseded where the current tabletop reconciliation says so |
-| [Original Playthrough domain architecture](../playthrough-domain-architecture.md) | Historical model plus retained identity/ownership rationale |
-| [Initial concept](../../concept.md) | Original exploratory product ideas, not approved requirements |
+| [Full prior product specification](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/product-specification.md) | Earlier requirements, IDs, accepted refinements and exclusions |
+| [Full prior implementation plan](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/implementation-plan.md) | Architecture rationale, bounded plans, developer checks and owner decisions |
+| [Full prior verification](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/verification.md) | Candidate-specific formal assessments, failures and follow-ups |
+| [Completed implementation records](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/implementation-history.md) | Original developer evidence and rationale |
+| [October 24 plan snapshot](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/history/implementation-plan-2026-10-24.md) | Early architecture, alternatives and plans |
+| [October 24 verification snapshot](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/history/verification-2026-10-24.md) | Early formal checks and corrective evidence |
+| [Prior future-work index](https://github.com/oldzkoolgamerz2901/campaign-workbench/blob/1fc038f90d2879090cc75c5733f97c5d49af34e6/docs/future-work.md) | Original proposal context and open decisions |
 
-Snapshots preserve original text except relative Markdown links rebased to their new directory. Historical claims about what was future work, archive versions and execution approval must be read at their recording date. Screenshots and `/tmp` artifacts may be unavailable. Original entry-point section anchors remain linked from the current documents.
+Additional references are the [earlier README](readme-2026-10-24.md), [earlier usage guide](usage-2026-10-24.md), [Playthrough plan](../playthrough-implementation-plan.md), [Playthrough architecture](../playthrough-domain-architecture.md) and [initial concept](../../concept.md).
+
+Read a full record offline with Git from the repository root. Replace the path with the record you need.
+
+```sh
+git show 1fc038f90d2879090cc75c5733f97c5d49af34e6:docs/product-specification.md
+```
+
+The current implementation and verification records preserve the uncommitted C9 handover and assessment from the start of this cleanup. Temporary artifacts referenced by earlier records may have expired.

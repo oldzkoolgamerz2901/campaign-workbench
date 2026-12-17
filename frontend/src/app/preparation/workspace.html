@@ -13,12 +13,12 @@
       headerActions
       matButton
       aria-label="More session actions"
-      [matMenuTriggerFor]="workspaceActions"
+      workbenchActionMenu [matMenuTriggerFor]="workspaceActions"
     >
       ⋯
     </button>
   </workbench-header>
-  <mat-menu #workspaceActions="matMenu">
+  <mat-menu #workspaceActions="matMenu" [hasBackdrop]="false">
     <button mat-menu-item (click)="managementOpen.set(true); sessionsOpen.set(false)">
       Manage campaign
     </button>
@@ -100,8 +100,8 @@
     >
       Notes
     </button>
-    <button matButton [matMenuTriggerFor]="viewMenu">View ▾</button>
-    <mat-menu #viewMenu="matMenu">
+    <button matButton workbenchActionMenu [matMenuTriggerFor]="viewMenu">View ▾</button>
+    <mat-menu #viewMenu="matMenu" [hasBackdrop]="false">
       @if (!reading()) {
         <button mat-menu-item (click)="toggleSourceFocus()">
           {{ focusSource ? 'Restore panels' : 'Focus source' }}

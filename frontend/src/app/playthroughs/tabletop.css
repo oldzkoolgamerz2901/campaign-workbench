@@ -6,6 +6,7 @@
   box-sizing: border-box;
 }
 .table-slots {
+  --playing-card-controls-space: 48px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
@@ -255,6 +256,10 @@ dialog select {
 .pile-display > .card-entry {
   width: 100%;
 }
+.pile-display:has(> .empty-slot) {
+  box-sizing: content-box;
+  padding-top: var(--playing-card-controls-space);
+}
 .pile-display .empty-slot {
   height: 100%;
   min-height: 0;
@@ -263,7 +268,7 @@ dialog select {
 .pile-display.stacked::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: var(--playing-card-controls-space) 0 0;
   z-index: -1;
   border: 1px solid #aa9567;
   border-radius: 1rem;
@@ -278,7 +283,7 @@ dialog select {
 }
 .cover-arrow {
   position: absolute;
-  top: 45%;
+  top: calc(45% + var(--playing-card-controls-space) * 0.55);
   z-index: 2;
   width: 24px;
   height: 44px;

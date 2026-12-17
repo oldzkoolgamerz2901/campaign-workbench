@@ -49,7 +49,7 @@ test('EN-08 to EN-11 imported NPC preview, delivery retry and independent stats 
     const confirm = review.getByRole('button', { name: 'Confirm sharing' });
     const preview = review.locator('playing-card');
     const flip = preview.getByRole('button', { name: 'Flip to back' });
-    const mode = review.getByLabel('Mode', { exact: true });
+    const mode = review.getByRole('radio', { name: /^Handout/ });
     await share.click();
     await expect(front).toBeChecked();
     await full.check();
@@ -57,9 +57,9 @@ test('EN-08 to EN-11 imported NPC preview, delivery retry and independent stats 
     await expect(preview.locator('svg text[data-field="stats.key"]').first()).toContainText('AC:');
     await back.check();
     await flip.click();
-    await expect(preview.locator('svg')).toContainText('No back information');
+    await expect(preview.locator('card-layout-renderer svg')).toContainText('No back information');
     await expect(preview.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
-    await mode.selectOption('HANDOUT');
+    await mode.check();
     await page.route(
       '**/sharing/cards',
       async (route) => {
@@ -77,7 +77,7 @@ test('EN-08 to EN-11 imported NPC preview, delivery retry and independent stats 
     await share.click();
     await expect(front).toBeChecked();
     await full.check();
-    await mode.selectOption('HANDOUT');
+    await mode.check();
     await confirm.click();
     await expect(review).toBeHidden();
     const prefix = base + '/sharing';
@@ -104,7 +104,7 @@ test('EN-08 to EN-11 imported NPC preview, delivery retry and independent stats 
     expect(JSON.stringify(wire)).not.toContain('statsRevealed');
     const hidden = tablet.locator(`[data-shared-card="${cards[0].id}"]`);
     await hidden.getByRole('button', { name: 'Flip to back' }).tap();
-    await expect(hidden.locator('svg')).toContainText('No back information');
+    await expect(hidden.locator('card-layout-renderer svg')).toContainText('No back information');
     await expect(hidden.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
     await expect(tablet.getByRole('button', { name: 'Reveal stats' })).toHaveCount(0);
     const visible = tablet.locator(`[data-shared-card="${cards[1].id}"]`);

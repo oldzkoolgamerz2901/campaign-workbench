@@ -12,13 +12,31 @@ async function flip(card: Locator, text: string) {
   await expect(card.locator('svg [data-field="tags"], svg [data-field="summary"], svg [data-field="type"]')).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
   await card.getByRole('button', { name: 'Hide text', exact: true }).press('Enter');
-  await expect(card.locator('svg')).toBeHidden();
+  await expect(card.locator('card-layout-renderer svg')).toBeHidden();
   await expect(card.getByRole('button', { name: 'Show text', exact: true })).toBeVisible();
 
-  await card.getByRole('button', { name: 'Flip to back', exact: true }).click();
+  const flipControl = card.locator('button.flip');
+  await flipControl.scrollIntoViewIfNeeded();
+  const anchor = (await flipControl.boundingBox())!;
+  expect(anchor.width).toBe(44);
+  expect(anchor.height).toBe(44);
+  const x = anchor.x + anchor.width / 2;
+  const y = anchor.y + anchor.height / 2;
+  const page = card.page();
+  await page.mouse.click(x, y);
+  await expect(card.locator('article')).toHaveAttribute('data-side', 'back');
+  await expect(card.locator('article')).not.toHaveClass(/flipping/);
+  expect(await flipControl.boundingBox()).toEqual(anchor);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
+  await expect(card.locator('article')).not.toHaveClass(/flipping/);
+  expect(await flipControl.boundingBox()).toEqual(anchor);
+  await page.mouse.down();
+  await page.mouse.up();
   await expect(card.locator('article')).toHaveAttribute('data-side', 'back');
   await expect(card.getByRole('img', { name: /^Card back:/ })).toBeVisible();
-  await expect(card.locator('svg')).toContainText(text);
+  await expect(card.locator('card-layout-renderer svg')).toContainText(text);
   await expect(card.getByRole('button', { name: 'Open full document' })).toHaveCount(0);
   await expect(card.locator('artwork-image')).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
@@ -80,6 +98,22 @@ test('flips in all six views, resets on changed views and preserves frozen recov
     await page.goto(`/writing?campaign=${campaign.id}&draft=${draft.id}&session=${session.id}`);
     let card = page.locator('writing-workspace playing-card');
     await flip(card, 'Secret <b>literal</b>');
+    const flipControl = card.getByRole('button', { name: 'Flip to front', exact: true });
+    const tooltip = flipControl.locator('.control-tooltip');
+    await flipControl.hover();
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveText('Flip to front');
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toBeHidden();
+    await page.mouse.move(0, 0);
+    await flipControl.press('Space');
+    await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
+    await expect(card.getByRole('button', { name: 'Flip to back' })).toBeFocused();
+    const hide = card.getByRole('button', { name: 'Show text', exact: true });
+    await page.keyboard.press('Shift+Tab');
+    await expect(hide).toBeFocused();
+    await expect(hide.locator('.control-tooltip')).toBeVisible();
+
     await expect(card.locator('script, b')).toHaveCount(0);
     await page.getByLabel('Card back text', { exact: true }).fill('Changed working back.');
     await expect(card.locator('article')).toHaveAttribute('data-side', 'front');
@@ -121,17 +155,17 @@ test('flips in all six views, resets on changed views and preserves frozen recov
       .getByRole('button', { name: /Mira.*npc/ })
       .click();
     await flip(page.locator('library-references playing-card'), 'Changed working back.');
-    // Frozen Prepare uses the earlier revision.
+    // Live Prepare and Play use the latest saved revision.
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&view=prepare`);
     await page
       .getByRole('navigation', { name: 'Prepared presentation' })
       .getByRole('button', { name: 'Card', exact: true })
       .click();
     card = page.locator('.source-page playing-card');
-    await flip(card, 'Secret <b>literal</b>');
+    await flip(card, 'Changed working back.');
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     card = page.locator('play-tabletop .shelf playing-card');
-    await flip(card, 'Secret <b>literal</b>');
+    await flip(card, 'Changed working back.');
     await expect(page.locator('play-tabletop playing-card.selected')).toHaveCount(0);
     await expect(page.locator('play-tabletop .shelf playing-card article')).toHaveAttribute(
       'data-side',
@@ -189,7 +223,7 @@ test('captured Source backs, failed layouts and missing fonts remain readable', 
       .click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await flip(card, 'Secret source back.');
-    expect(await card.locator('article').evaluate((el) => getComputedStyle(el).animationName)).toBe(
+    expect(await card.locator('.card-face').evaluate((el) => getComputedStyle(el).animationName)).toBe(
       'none',
     );
     await page.route('**/api/card-layout', (route) => route.abort());
@@ -203,7 +237,11 @@ test('captured Source backs, failed layouts and missing fonts remain readable', 
       .getByRole('button', { name: 'Card', exact: true })
       .click();
     await expect(card).toContainText('Card layout unavailable.');
-    await card.getByRole('button', { name: 'Details' }).click();
+    const details = card.getByRole('button', { name: 'Details', exact: true });
+    await details.hover();
+    await expect(details.locator('.control-tooltip')).toHaveText('Details');
+    await expect(details.locator('.control-tooltip')).toBeVisible();
+    await details.click();
     await expect(page.getByRole('dialog', { name: 'Card details' })).toContainText(
       'Source card',
     );

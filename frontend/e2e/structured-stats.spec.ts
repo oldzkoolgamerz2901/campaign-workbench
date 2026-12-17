@@ -49,7 +49,7 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     await expect(card.locator('svg text[data-field="stats.entry"]')).toHaveCount(0);
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(card.locator('svg')).toBeVisible();
+      await expect(card.locator('card-layout-renderer svg')).toBeVisible();
       expect(await card.locator('article').evaluate(el => [...el.querySelectorAll('*')].some(child => ['auto','scroll'].includes(getComputedStyle(child).overflowY) && child.scrollHeight > child.clientHeight))).toBe(false);
       await card.screenshot({ path: info.outputPath(`stats-back-${width}.png`) });
     }
@@ -71,7 +71,7 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     await page.getByRole('button', {name: 'Share Stat keeper', exact: true}).click();
     const review = page.getByRole('dialog', { name: 'Share card', exact: true });
     await expect(review.getByRole('radio', {name: 'Front only'})).toBeChecked();
-    await review.getByLabel('Mode', {exact: true}).selectOption('INVENTORY');
+    await review.getByRole('radio', { name: /^Inventory/ }).check();
     await review.getByRole('button', {name:'Confirm sharing'}).click();
     await expect(review).toBeHidden();
     const dm = page.locator('shared-card-tray .entry');
@@ -84,7 +84,7 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     await tablet.goto(`http://127.0.0.1:${gateway.port}/player/pair#token=${invite.token}`);
     const playerCard = tablet.locator('shared-card-tray .entry playing-card');
     await playerCard.getByRole('button', { name: 'Flip to back' }).tap();
-    await expect(playerCard.locator('svg')).toContainText('Back not revealed');
+    await expect(playerCard.locator('card-layout-renderer svg')).toContainText('Back not revealed');
     await expect(tablet.locator('body')).not.toContainText('CD5_SECRET_TRAIT');
     await expect(playerCard.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
     await dm.getByRole('button', {name:'Reveal back', exact:true}).click();
@@ -94,7 +94,7 @@ test('CD5 optional stats author alongside back text, freeze, remain private, rev
     await expect(dm.locator('.card-mode')).toContainText('Front and back');
     await expect(playerCard.locator('article')).toHaveAttribute('data-side','front',{timeout:12000});
     await playerCard.getByRole('button', { name: 'Flip to back' }).tap();
-    await expect(playerCard.locator('svg')).toContainText('Keeper information.');
+    await expect(playerCard.locator('card-layout-renderer svg')).toContainText('Keeper information.');
     await expect(playerCard.locator('svg text[data-field^="stats."]')).toHaveCount(0);
     await expect(playerCard.getByRole('button', { name: 'Details', exact: true })).toHaveCount(0);
     await expect(tablet.getByRole('button', {name:'Reveal stats'})).toHaveCount(0);

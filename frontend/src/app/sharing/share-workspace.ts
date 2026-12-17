@@ -1,8 +1,5 @@
-import { CdkScrollable } from '@angular/cdk/scrolling';
-import { CdkDropList } from '@angular/cdk/drag-drop';
 import {
   SharingGestures,
-  SharingDragSource,
   SharingDropTarget,
   SharingDrag,
   SharingDrop,
@@ -22,51 +19,51 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { HttpErrorResponse } from '@angular/common/http';
 import { CardLifecycleControllerService } from '../../api/generated/api/cardLifecycleController.service';
-import type { RemovedSharedCard } from '../../api/generated/model/removedSharedCard';
 import { DistributionControllerService } from '../../api/generated/api/distributionController.service';
 import type {
-  SharedCardPreview,
-  DistributeCard,
   SharedCardData,
   SharedPile,
   OrganizeCollection,
 } from '../../api/generated';
 import { OrganizationControllerService } from '../../api/generated/api/organizationController.service';
-import { SharedCardTray, playerVisibility } from './shared-card-tray';
+import { PlayersDialog } from './players-dialog';
+import { LanSettingsDialog } from './lan-settings-dialog';
+import { CopyUpdateDialog } from './copy-update-dialog';
+import { SharedCardTray } from './shared-card-tray';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom, tap } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { WorkbenchHeader, WorkbenchMode } from '../shared/workbench-header/workbench-header';
-import { PlayingCard } from '../shared/playing-card/playing-card';
+import { PreparedCardBrowser } from './prepared-card-browser';
+import { DistributionDialog } from './distribution-dialog';
 import { ArtworkSource } from '../shared/artwork/artwork-image';
 import {
   CampaignControllerService,
   SharingControllerService,
   GatewayControllerService,
   GatewayAccessControllerService,
-  PreparationControllerService,
-  PreparedArtworkControllerService,
   Campaign,
   CampaignPlayerData,
   DeviceData,
   GatewayAccess,
   PairingInvitationData,
-  PreparedItemData,
+  SharePickerCard,
 } from '../../api/generated';
 
 @Component({
   selector: 'share-workspace',
   providers: [SharingGestures],
   imports: [
-    CdkScrollable,
-    CdkDropList,
-    SharingDragSource,
     SharingDropTarget,
     FormsModule,
     WorkbenchHeader,
-    PlayingCard,
+    PreparedCardBrowser,
+    DistributionDialog,
     MatButtonModule,
     SharedCardTray,
+    CopyUpdateDialog,
+    PlayersDialog,
+    LanSettingsDialog,
   ],
   templateUrl: './share-workspace.html',
   styleUrl: './share-workspace.css',
@@ -75,7 +72,7 @@ export class ShareWorkspace implements OnDestroy {
   readonly gestures = inject(SharingGestures);
   readonly collectionDestinations = computed(() => [
     { id: 'group', name: 'Group' },
-    ...this.players().map((p) => ({ id: p.id, name: p.displayName })),
+    ...this.players().map((player) => ({ id: player.id, name: this.copyRecipientName(player.id) })),
   ]);
   readonly dropDestinations = computed<SharingDestination[]>(() => [
     ...this.collectionDestinations(),
@@ -132,8 +129,6 @@ export class ShareWorkspace implements OnDestroy {
   private readonly organization = inject(OrganizationControllerService);
   readonly sharedPiles = signal<SharedPile[]>([]);
   readonly groupPiles = signal<SharedPile[]>([]);
-  readonly deliveryPile = signal('');
-  readonly newPileName = signal('');
   readonly transferPile = signal('');
   async organize(request: OrganizeCollection) {
     if (this.collection() !== 'group' || !this.access() || this.lifecycleBusy()) return;
@@ -154,18 +149,19 @@ export class ShareWorkspace implements OnDestroy {
   }
   private readonly lifecycle = inject(CardLifecycleControllerService);
   readonly lifecycleCard = signal<SharedCardData | null>(null);
-  readonly playerVisibility = playerVisibility;
+  readonly removalDestination = computed(() => {
+    const recipient = this.collection();
+    const pile = this.sharedPiles().find((entry) => entry.id === this.lifecycleCard()?.pile);
+    return `${this.recipientName(recipient === 'group' ? null : recipient)} · ${pile?.name ?? 'Unsorted'}`;
+  });
   readonly lifecycleAction = signal('');
   readonly transferDestination = signal('group');
   readonly lifecycleBusy = signal(false);
   readonly lifecycleError = signal('');
-  readonly removedCards = signal<RemovedSharedCard[]>([]);
   private readonly lifecycleDialog = viewChild<ElementRef<HTMLDialogElement>>('lifecycleDialog');
-  private readonly recoveryDialog = viewChild<ElementRef<HTMLDialogElement>>('recoveryDialog');
-  private readonly recoveryClose = viewChild('recoveryClose', {
-    read: ElementRef<HTMLButtonElement>,
-  });
+  private readonly copyUpdateDialog = viewChild(CopyUpdateDialog);
   readonly cardActions = (card: SharedCardData) => [
+    'Review copy update',
     ...(!card.backRevealed ? ['Reveal back'] :
       card.visible.stats && !card.statsRevealed ? ['Reveal stats'] : []),
     ...(card.mode === 'INVENTORY'
@@ -179,6 +175,10 @@ export class ShareWorkspace implements OnDestroy {
   }
   openCardCommand(event: { card: SharedCardData; action: string }) {
     if (this.lifecycleBusy() || !this.access()) return;
+    if (event.action === 'Review copy update') {
+      this.openCopyUpdate(event.card.id, true);
+      return;
+    }
     this.lifecycleCard.set(event.card);
     this.lifecycleAction.set(event.action);
     this.transferDestination.set(
@@ -189,24 +189,14 @@ export class ShareWorkspace implements OnDestroy {
     this.lifecycleError.set('');
     this.lifecycleDialog()?.nativeElement.showModal();
   }
-  async openRecovery() {
-    this.lifecycleError.set('');
-    this.removedCards.set([]);
-    this.recoveryDialog()?.nativeElement.showModal();
-    await this.refreshRemoved();
+  openCopyUpdate(anchor: string, selectAnchor = false) {
+    this.rememberFocus();
+    this.copyUpdateDialog()?.open(anchor, selectAnchor);
   }
-  private async refreshRemoved() {
-    const campaign = this.campaign(),
-      epoch = this.epoch;
-    try {
-      const data = await firstValueFrom(
-        this.lifecycle.getRemovedSharedCards(campaign, 'body', false, this.json),
-      );
-      if (epoch === this.epoch) this.removedCards.set(data.cards);
-    } catch {
-      if (epoch === this.epoch)
-        this.lifecycleError.set('Cannot load removed cards. Close and retry when connected.');
-    }
+  reviewOutdatedCopies(item: SharePickerCard) {
+    const anchor = item.recipients.flatMap((recipient) => recipient.copies)
+      .find((copy) => copy.status === 'OUTDATED');
+    if (anchor) this.openCopyUpdate(anchor.id);
   }
   async confirmCardCommand() {
     const card = this.lifecycleCard();
@@ -231,22 +221,6 @@ export class ShareWorkspace implements OnDestroy {
       );
   }
 
-  async restoreCard(entry: RemovedSharedCard) {
-    if (this.lifecycleBusy() || !this.access()) return;
-    await this.runLifecycle(
-      () =>
-        firstValueFrom(
-          this.lifecycle.restoreSharedCard(
-            this.campaign(),
-            entry.card.id,
-            'body',
-            false,
-            this.json,
-          ),
-        ),
-      entry.recipient || 'group',
-    );
-  }
   private async runLifecycle(
     action: () => Promise<unknown>,
     destination?: string,
@@ -256,6 +230,7 @@ export class ShareWorkspace implements OnDestroy {
     this.lifecycleBusy.set(true);
     this.lifecycleError.set('');
     ++this.collectionRequest;
+    ++this.totalsRequest;
     try {
       await action();
       if (epoch !== this.epoch) return;
@@ -263,13 +238,7 @@ export class ShareWorkspace implements OnDestroy {
       if (destination && destination !== this.collection())
         this.newDestinations.update((values) => [...new Set([...values, destination])]);
       this.notice.set(organization ? 'Organization updated.' : 'Card updated.');
-      await this.refreshCollection();
-      if (this.recoveryDialog()?.nativeElement.open) {
-        await this.refreshRemoved();
-        afterNextRender(() => this.recoveryClose()?.nativeElement.focus(), {
-          injector: this.injector,
-        });
-      }
+      await this.refreshSharedCards();
     } catch (error) {
       if (epoch !== this.epoch) return;
       this.lifecycleError.set(
@@ -283,76 +252,53 @@ export class ShareWorkspace implements OnDestroy {
       );
       this.error.set(this.lifecycleError());
       await this.refresh(true);
-      if (this.recoveryDialog()?.nativeElement.open) await this.refreshRemoved();
     } finally {
       this.lifecycleBusy.set(false);
     }
   }
   private readonly distribution = inject(DistributionControllerService);
   readonly sharedCards = signal<SharedCardData[]>([]);
-  readonly preview = signal<SharedCardPreview | null>(null);
-  readonly deliveryError = signal('');
-  readonly deliveryBusy = signal(false);
-  readonly uncertain = signal(false);
-  readonly previewImageReady = signal(false);
-  readonly previewDetailsReady = signal(false);
+  readonly destinationTotals = signal(new Map<string, number>());
+  readonly totalsReady = signal(false);
+  private totalsRequest = 0;
+
+  private async refreshDestinationTotals() {
+    const generation = ++this.totalsRequest;
+    const epoch = this.epoch;
+    const result = await firstValueFrom(
+      this.distribution.getSharedDestinationTotals(this.campaign(), 'body', false, this.json),
+    );
+    if (epoch === this.epoch && generation === this.totalsRequest) {
+      this.destinationTotals.set(new Map(result.destinations.map(({ recipient, total }) =>
+        [recipient ?? 'group', total],
+      )));
+      this.totalsReady.set(true);
+    }
+  }
+
+  private async refreshSharedCards() {
+    await Promise.all([this.refreshCollection(), this.refreshPicker(), this.refreshDestinationTotals()]);
+  }
+
   readonly newDestinations = signal<string[]>([]);
-  readonly destination = signal('group');
-  readonly deliveryMode = signal<'' | 'HANDOUT' | 'INVENTORY'>('');
-  readonly visibilityChoices = [
-    { value: 'front', label: 'Front only' },
-    { value: 'back', label: 'Front and back' },
-    { value: 'stats', label: 'Front, back and stats' },
-  ] as const;
-  readonly deliveryVisibility = signal<'front' | 'back' | 'stats'>('front');
-  private delivery: DistributeCard | null = null;
-  private sourceItem = '';
   private collectionRequest = 0;
-  private readonly deliveryDialog = viewChild<ElementRef<HTMLDialogElement>>('deliveryDialog');
+  private readonly deliveryDialog = viewChild(DistributionDialog);
   readonly sharedArtwork = (card: SharedCardData): ArtworkSource | null =>
     card.artwork
       ? {
-          key: `${this.campaign()}.${card.id}`,
+          key: `${this.campaign()}.${card.id}.${card.artworkKey ?? ""}`,
           load: () => this.distribution.getSharedArtwork(this.campaign(), card.id),
         }
       : null;
   readonly sharedDetailsImage = (card: SharedCardData): ArtworkSource | null => card.detailsImage ? {
-    key: `shared-details:${this.campaign()}:${card.id}`,
+    key: `shared-details:${this.campaign()}:${card.id}:${card.detailsImageKey ?? ""}`,
     load: () => this.distribution.getSharedDetailsImage(this.campaign(), card.id),
   } : null;
-  readonly previewDetailsImage = (): ArtworkSource | null => this.preview()?.detailsImage && this.delivery ? {
-    key: `preview-details:${this.campaign()}:${this.delivery.fingerprint}`,
-    load: () => {
-      const fingerprint = this.delivery!.fingerprint;
-      return this.distribution.previewSharedDetailsImage(this.campaign(), this.delivery!).pipe(tap({
-        next: () => { if (this.delivery?.fingerprint === fingerprint) this.previewDetailsReady.set(true); },
-        error: () => { if (this.delivery?.fingerprint === fingerprint) this.previewDetailsReady.set(false); },
-      }));
-    },
-  } : null;
-  readonly previewArtwork = (): ArtworkSource | null =>
-    this.preview()?.artwork && this.delivery
-      ? {
-          key: `${this.campaign()}.${this.delivery.fingerprint}`,
-          load: () => {
-            const fingerprint = this.delivery!.fingerprint;
-            return this.distribution.previewSharedArtwork(this.campaign(), this.delivery!).pipe(
-              tap({
-                next: () => {
-                  if (this.delivery?.fingerprint === fingerprint) this.previewImageReady.set(true);
-                },
-                error: () => {
-                  if (this.delivery?.fingerprint === fingerprint) this.previewImageReady.set(false);
-                },
-              }),
-            );
-          },
-        }
-      : null;
   async chooseCollection(value: string) {
     this.gestures.cancel();
-    this.collection.set(value);
     this.newDestinations.update((values) => values.filter((id) => id !== value));
+    if (value === this.collection()) return;
+    this.collection.set(value);
     this.sharedCards.set([]);
     this.sharedPiles.set([]);
     try {
@@ -391,7 +337,7 @@ export class ShareWorkspace implements OnDestroy {
         this.lifecycleDialog()?.nativeElement.close();
     }
   }
-  private async loadGroupPiles() {
+  async loadGroupPiles() {
     const epoch = this.epoch;
     try {
       const data = await firstValueFrom(
@@ -402,152 +348,28 @@ export class ShareWorkspace implements OnDestroy {
       if (epoch === this.epoch) this.groupPiles.set([]);
     }
   }
-  async share(item: PreparedItemData, destination = this.collection(), pile = '') {
+  async share(item: SharePickerCard, destination = this.collection(), pile = '') {
+    if (!item.available) return;
     this.rememberFocus();
-    if (this.uncertain() && this.delivery && this.preview()) {
-      this.deliveryDialog()?.nativeElement.showModal();
-      return;
-    }
-    this.sourceItem = item.id;
-    this.destination.set(destination);
-    this.deliveryPile.set(pile);
-    this.newPileName.set('');
-    void this.loadGroupPiles();
-    this.deliveryMode.set('');
-    this.deliveryError.set('');
-    this.uncertain.set(false);
-    this.preview.set(null);
-    this.delivery = null;
-    this.deliveryDialog()?.nativeElement.showModal();
-    await this.reviewDelivery();
+    await this.deliveryDialog()?.open(item.id, destination, pile);
   }
-  async reviewDelivery() {
-    const session = this.route.snapshot.queryParamMap.get('session');
-    if (!session) return;
+
+  async afterDelivery(destination: string) {
+    if (destination !== this.collection())
+      this.newDestinations.update((values) => [...new Set([...values, destination])]);
+    this.notice.set('Card shared.');
     const epoch = this.epoch;
-    this.deliveryVisibility.set('front');
-    this.previewImageReady.set(false);
-    this.previewDetailsReady.set(false);
-    this.deliveryBusy.set(true);
-    this.deliveryError.set('');
     try {
-      const preview = await firstValueFrom(
-        this.distribution.previewSharedCard(
-          this.campaign(),
-          { session, item: this.sourceItem },
-          'body',
-          false,
-          this.json,
-        ),
-      );
-      if (epoch !== this.epoch || !this.deliveryDialog()?.nativeElement.open) return;
-      this.delivery = {
-        operation: crypto.randomUUID(),
-        session,
-        item: this.sourceItem,
-        fingerprint: preview.fingerprint,
-        mode: 'HANDOUT',
-        recipient: null,
-      };
-      this.preview.set(preview);
-      this.previewImageReady.set(!preview.artwork);
-      this.previewDetailsReady.set(!preview.detailsImage);
-      this.uncertain.set(false);
+      await this.refreshSharedCards();
     } catch {
-      if (epoch === this.epoch) this.deliveryError.set('Cannot load preview. Retry review.');
-    } finally {
-      if (epoch === this.epoch) this.deliveryBusy.set(false);
-    }
-  }
-  async confirmDelivery() {
-    if (
-      !this.delivery ||
-      !this.deliveryMode() ||
-      this.deliveryBusy() ||
-      !this.previewImageReady() ||
-      !this.previewDetailsReady() ||
-      (this.destination() === 'group' &&
-        this.deliveryPile() === 'new' &&
-        !this.newPileName().trim())
-    )
-      return;
-    const epoch = this.epoch;
-    if (!this.uncertain())
-      this.delivery = {
-        ...this.delivery,
-        mode: this.deliveryMode() as 'HANDOUT' | 'INVENTORY',
-        revealBack: this.deliveryVisibility() !== 'front',
-        revealStats: this.deliveryVisibility() === 'stats',
-        recipient: this.destination() === 'group' ? null : this.destination(),
-        pile:
-          this.destination() === 'group' && this.deliveryPile() !== 'new'
-            ? this.deliveryPile() || undefined
-            : undefined,
-        newPile:
-          this.destination() === 'group' && this.deliveryPile() === 'new'
-            ? this.newPileName()
-            : undefined,
-      };
-    this.deliveryBusy.set(true);
-    this.deliveryError.set('');
-    try {
-      await firstValueFrom(
-        this.distribution.distributeSharedCard(
-          this.campaign(),
-          this.delivery,
-          'body',
-          false,
-          this.json,
-        ),
-      );
-      if (epoch !== this.epoch) return;
-      const destination = this.delivery.recipient || 'group';
-      if (destination !== this.collection())
-        this.newDestinations.update((values) => [...new Set([...values, destination])]);
-      this.notice.set('Card shared.');
-      this.uncertain.set(false);
-      this.deliveryDialog()?.nativeElement.close();
-      this.preview.set(null);
-      try {
-        await this.refreshCollection();
-      } catch {
+      if (epoch === this.epoch)
         this.error.set('Card shared; collection refresh failed. Retry refresh.');
-      }
-    } catch (error) {
-      if (epoch !== this.epoch) return;
-      if (error instanceof HttpErrorResponse && error.status === 404 && error.error?.code === 'sharing.card') {
-        this.delivery = null;
-        this.preview.set(null);
-        this.uncertain.set(false);
-        this.deliveryDialog()?.nativeElement.close();
-        this.error.set('The shared card or player no longer exists. Review the collection before sharing again.');
-        return;
-      }
-      if (error instanceof HttpErrorResponse && error.status === 409) {
-        this.delivery = null;
-        this.preview.set(null);
-        void this.loadGroupPiles();
-        this.deliveryError.set(
-          error.error?.code === 'sharing.destination'
-            ? 'Destination changed. Choose a current destination and review again.'
-            : 'Prepared card changed. Review again before sharing.',
-        );
-      } else {
-        this.uncertain.set(true);
-        this.deliveryError.set(
-          'Delivery could not be confirmed. Retry this delivery to avoid a duplicate.',
-        );
-      }
-    } finally {
-      if (epoch === this.epoch) this.deliveryBusy.set(false);
     }
   }
 
   private readonly gateway = inject(GatewayControllerService);
   private readonly accessApi = inject(GatewayAccessControllerService);
   private readonly campaignsApi = inject(CampaignControllerService);
-  private readonly preparation = inject(PreparationControllerService);
-  private readonly artworkApi = inject(PreparedArtworkControllerService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   readonly campaigns = signal<Campaign[]>([]);
@@ -558,7 +380,7 @@ export class ShareWorkspace implements OnDestroy {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
-  readonly items = signal<PreparedItemData[]>([]);
+  readonly items = signal<SharePickerCard[]>([]);
   readonly collection = signal('group');
   readonly devices = signal<DeviceData[]>([]);
   readonly managed = signal<CampaignPlayerData | null>(null);
@@ -569,10 +391,15 @@ export class ShareWorkspace implements OnDestroy {
   readonly now = signal(Date.now());
   readonly deleting = signal<CampaignPlayerData | null>(null);
   private readonly deleteDialog = viewChild<ElementRef<HTMLDialogElement>>('deleteDialog');
+  private readonly playersDialog = viewChild(PlayersDialog);
+  private readonly lanSettings = viewChild(LanSettingsDialog);
+  readonly deletingDevice = signal<DeviceData | null>(null);
+  private readonly deviceDeleteDialog = viewChild<ElementRef<HTMLDialogElement>>('deviceDeleteDialog');
+  private readonly devicesClose = viewChild('devicesClose', { read: ElementRef<HTMLButtonElement> });
   private rosterVersion = 0;
   readonly editing = signal<CampaignPlayerData | null>(null);
   name = '';
-  readonly filter = signal('');
+  readonly session = signal('');
   private readonly injector = inject(Injector);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('shareHeading');
   private modalTarget: HTMLElement | null = null;
@@ -583,11 +410,6 @@ export class ShareWorkspace implements OnDestroy {
   private readonly nameDialog = viewChild<ElementRef<HTMLDialogElement>>('nameDialog');
   private readonly devicesDialog = viewChild<ElementRef<HTMLDialogElement>>('devicesDialog');
   private readonly pairDialog = viewChild<ElementRef<HTMLDialogElement>>('pairDialog');
-  readonly visibleItems = computed(() =>
-    this.items().filter(
-      (item) => !this.filter() || item.title.toLowerCase().includes(this.filter().toLowerCase()),
-    ),
-  );
   readonly link = computed(() => {
     const code = this.pairing(),
       port = this.access()?.gateway?.port,
@@ -610,7 +432,23 @@ export class ShareWorkspace implements OnDestroy {
     this.now.set(Date.now());
     void this.refresh();
   }, 2000);
-  private readonly routeSubscription = this.route.queryParamMap.subscribe(() => void this.load());
+  private campaignParam: string | null | undefined;
+  private readonly routeSubscription = this.route.queryParamMap.subscribe((params) => {
+    const session = params.get('session') ?? '';
+    const campaign = params.get('campaign');
+    if (campaign !== this.campaignParam) {
+      this.campaignParam = campaign;
+      this.session.set(session);
+      void this.load();
+    } else if (session !== this.session()) {
+      this.gestures.cancel();
+      this.closeDialogs();
+      this.session.set(session);
+      ++this.pickerRequest;
+      this.items.set([]);
+      if (this.campaign()) void this.refresh(true);
+    }
+  });
   constructor() {
     this.lifecycle.defaultHeaders = this.lifecycle.defaultHeaders.set(
       'Content-Type',
@@ -633,10 +471,11 @@ export class ShareWorkspace implements OnDestroy {
     this.sharedCards.set([]);
     this.sharedPiles.set([]);
     this.newDestinations.set([]);
+    this.destinationTotals.set(new Map());
+    this.totalsReady.set(false);
+    this.groupPiles.set([]);
     this.notice.set('');
     this.lifecycleDialog()?.nativeElement.close();
-    this.recoveryDialog()?.nativeElement.close();
-    this.removedCards.set([]);
     this.collection.set('group');
     this.players.set([]);
     this.access.set(null);
@@ -651,13 +490,6 @@ export class ShareWorkspace implements OnDestroy {
         await firstValueFrom(this.campaignsApi.selectCampaign(id, 'body', false, this.json));
       if (epoch !== this.epoch) return;
       await this.refresh(true);
-      const session = this.route.snapshot.queryParamMap.get('session');
-      if (session) {
-        const data = await firstValueFrom(
-          this.preparation.openSession(id, session, 'body', false, this.json),
-        );
-        if (epoch === this.epoch) this.items.set(data.items);
-      }
     } catch {
       if (epoch === this.epoch)
         this.error.set('Cannot load sharing. Check the connection and retry.');
@@ -682,7 +514,7 @@ export class ShareWorkspace implements OnDestroy {
       if (epoch !== this.epoch) return;
       if (rosterVersion !== this.rosterVersion) return;
       this.updateRoster(players.players);
-      await this.refreshCollection();
+      await this.refreshSharedCards();
       if (this.collection() !== 'group') await this.loadGroupPiles();
       if (
         this.pairing() &&
@@ -691,8 +523,6 @@ export class ShareWorkspace implements OnDestroy {
       )
         this.endPairing();
       this.access.set(access);
-      if (this.recoveryDialog()?.nativeElement.open && !this.lifecycleBusy())
-        await this.refreshRemoved();
       const addresses = access.addresses || [];
       if (!addresses.some((candidate) => candidate.address === this.address())) {
         this.endPairing();
@@ -832,7 +662,6 @@ export class ShareWorkspace implements OnDestroy {
         // Ignore roster polls that started before the deletion committed.
         ++this.rosterVersion;
         this.updateRoster(roster.players);
-        this.removedCards.set([]);
         this.newDestinations.update((ids) => ids.filter((id) => id !== player.id));
         this.notice.set('Player deleted.');
       } finally {
@@ -856,10 +685,12 @@ export class ShareWorkspace implements OnDestroy {
   }
   async enable() {
     await this.mutate(() => firstValueFrom(this.gateway.enableGateway('body', false, this.json)));
+    this.lanSettings()?.focusClose();
   }
   async disable() {
     this.endPairing();
     await this.mutate(() => firstValueFrom(this.gateway.disableGateway('body', false, this.json)));
+    this.lanSettings()?.focusClose();
   }
   async manage(player: CampaignPlayerData) {
     this.rememberFocus();
@@ -875,21 +706,32 @@ export class ShareWorkspace implements OnDestroy {
       }
     });
   }
-  async revoke(device: DeviceData) {
+  openDeviceDelete(device: DeviceData) {
+    this.error.set('');
+    this.deletingDevice.set(device);
+    this.deviceDeleteDialog()?.nativeElement.showModal();
+  }
+  async deleteDevice() {
+    const player = this.managed();
+    const device = this.deletingDevice();
+    if (!player || !device) return;
+    const campaign = this.campaign();
+    const epoch = this.epoch;
     await this.mutate(async () => {
-      await firstValueFrom(
-        this.api.revokePlayerDevice(this.campaign(), device.id, 'body', false, this.json),
+      const result = await firstValueFrom(
+        this.api.deletePlayerDevice(campaign, player.id, device.id, 'body', false, this.json),
       );
-      const player = this.managed();
-      if (player)
-        this.devices.set(
-          (
-            await firstValueFrom(
-              this.api.listPlayerDevices(this.campaign(), player.id, 'body', false, this.json),
-            )
-          ).devices,
-        );
+      if (epoch !== this.epoch) return;
+      ++this.rosterVersion;
+      this.devices.set(result.devices);
+      this.deviceDeleteDialog()?.nativeElement.close();
     });
+  }
+  deviceDeleteClosed() {
+    const selected = this.deletingDevice();
+    this.deletingDevice.set(null);
+    if (selected && !this.devices().some((device) => device.id === selected.id))
+      this.devicesClose()?.nativeElement.focus();
   }
   async pair(player: CampaignPlayerData, replace = false) {
     if (!this.canPair() || !player.active || this.busy()) return;
@@ -956,9 +798,9 @@ export class ShareWorkspace implements OnDestroy {
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
   }
   private anyDialogOpen() {
-    return [this.deleteDialog(), this.nameDialog(), this.devicesDialog(), this.pairDialog(), this.deliveryDialog()].some(
+    return [this.deleteDialog(), this.nameDialog(), this.devicesDialog(), this.pairDialog()].some(
       (dialog) => dialog?.nativeElement.open,
-    );
+    ) || this.deliveryDialog()?.isOpen();
   }
   dialogClosed() {
     if (this.anyDialogOpen()) return;
@@ -978,42 +820,48 @@ export class ShareWorkspace implements OnDestroy {
       () => {
         if (this.anyDialogOpen() || this.busy()) return;
         if (target?.isConnected && !target.matches(':disabled')) target.focus();
-        else this.heading()?.nativeElement.focus();
+        else if (!this.playersDialog()?.focusClose()) this.heading()?.nativeElement.focus();
       },
       { injector: this.injector },
     );
   }
   private closeDialogs() {
+    this.copyUpdateDialog()?.close();
+    this.deviceDeleteDialog()?.nativeElement.close();
+    this.playersDialog()?.close();
+    this.lanSettings()?.close();
     this.deleteDialog()?.nativeElement.close();
-    this.deliveryDialog()?.nativeElement.close();
-    this.preview.set(null);
-    this.delivery = null;
-    this.uncertain.set(false);
-    this.deliveryBusy.set(false);
+    this.deliveryDialog()?.close();
     this.endPairing();
     this.nameDialog()?.nativeElement.close();
     this.devicesDialog()?.nativeElement.close();
   }
-  source(item: PreparedItemData) {
-    const metadata = item.capturedSource?.classification?.metadata;
-    return {
-      title: metadata?.title || item.title,
-      type: metadata?.type || 'card',
-      summary: metadata?.summary || '',
-      quote: metadata?.quote || '',
-      tags: metadata?.tags || [],
-      backText: metadata?.backText || '',
-    };
+  private pickerRequest = 0;
+  private async refreshPicker() {
+    const session = this.session();
+    if (!session) return;
+    const generation = ++this.pickerRequest;
+    const epoch = this.epoch;
+    const result = await firstValueFrom(
+      this.distribution.getSharePicker(this.campaign(), session, 'body', false, this.json),
+    );
+    if (epoch === this.epoch && generation === this.pickerRequest && session === this.session())
+      this.items.set(result.items);
   }
-  artwork(item: PreparedItemData): ArtworkSource | null {
+  readonly artwork = (item: SharePickerCard, details = false): ArtworkSource | null => {
     const campaign = this.campaign(),
-      session = this.route.snapshot.queryParamMap.get('session');
-    return item.image && session
+      session = this.session(),
+      hash = details ? item.detailsImage : item.artwork;
+    return hash && session
       ? {
-          key: `${campaign}.${session}.${item.id}.${item.image.hash}`,
-          load: () => this.artworkApi.getPreparedArtwork(campaign, session, item.id, 'DISPLAY'),
+          key: `${campaign}.${session}.${item.id}.${details}.${hash}`,
+          load: () => this.distribution.getShareSourceImage(campaign, session, item.id, hash, details),
         }
       : null;
+  }
+  readonly copyRecipientName = (id: string | null) => {
+    const player = this.players().find((candidate) => candidate.id === id);
+    return player && !player.active ? `${player.displayName} (inactive)` : this.recipientName(id);
   }
   ngOnDestroy() {
     ++this.epoch;

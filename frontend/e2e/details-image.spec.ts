@@ -72,7 +72,7 @@ test('CD4 Details image saves with retry, remains uncropped before reveal, freez
     const player = await (await request.post(`${prefix}/players`, { data: { displayName: 'Map reader' } })).json();
     await page.getByRole('button', { name: 'Share Map keeper', exact: true }).click();
     const review = page.getByRole('dialog', { name: 'Share card', exact: true });
-    await review.getByLabel('Mode', { exact: true }).selectOption('HANDOUT');
+    await review.getByRole('radio', { name: /^Handout/ }).check();
     await expect(review.getByRole('button', { name: 'Confirm sharing' })).toBeDisabled();
     details = await readImage(page, review.locator('playing-card'));
     await expect(details).toContainText('Back not revealed');

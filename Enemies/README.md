@@ -5,7 +5,7 @@ the entry and, in `scans/`, the source scan(s) from the *Monster Manual* (2024).
 
 | Folder | Stat blocks | CR range | MM page(s) |
 |---|---|---|---|
-| [animals](animals/) ¶ | 96 animals in 13 files: mounts, dogs and wolves, bears, big cats, apes, hoofed and horned, birds and bats, small beasts, reptiles and amphibians, insects and spiders, sea creatures, dinosaurs, swarms | 0–8 | 348–373 |
+| [animals](animals) ¶ | 96 animals in 13 files: mounts, dogs and wolves, bears, big cats, apes, hoofed and horned, birds and bats, small beasts, reptiles and amphibians, insects and spiders, sea creatures, dinosaurs, swarms | 0–8 | 348–373 |
 | [assassin](assassin/assassin.md) | Assassin | 8 | 22 |
 | [awakened_plants](awakened_plants/awakened_plants.md) | Awakened Shrub, Awakened Tree | 0–2 | 23 |
 | [bandits](bandits/bandits.md) | Bandit, Bandit Captain, Bandit Deceiver, Bandit Crime Lord | 1/8–11 | 27–28 |
@@ -59,7 +59,7 @@ anywhere.
 ¶ **The whole animal appendix, one folder.** All 96 stat blocks in *Monster Manual* (2024)
 Appendix A, photographed on 25 October with page numbers in frame, split by kind into thirteen
 files. Their cards sit in their own **Animals** tab. The old `horses/`, `mastiffs/` and
-`wolves/` folders were merged in: their scans moved to `animals/scans/`, their campaign notes
+`wolves/` folders were merged in: their scans moved to `animals/scans`, their campaign notes
 to [mounts.md](animals/mounts.md) and [dogs_and_wolves.md](animals/dogs_and_wolves.md), and every
 value matched the new photos. Mounts and pets live here because this folder is the stat block
 library. See the report, *Seventh batch*.
@@ -95,7 +95,7 @@ were unreadable and how each was resolved. Read it before trusting a number that
   Radiant and Critical Hits for zombies, sunlight for the specter, wight and wraith.
 - **Fiends** — shadow demon. Not Undead, but it plays like a thinking shadow: incorporeal, weak to
   Radiant and to any Bright Light, and a schemer that works through others.
-- **Animals** — the whole appendix in [animals/](animals/): the party's mounts and pack animals,
+- **Animals** — the whole appendix in [animals/](animals): the party's mounts and pack animals,
   guard dogs like Ruffles, the wild pack that hunts by night, and the beasts of forest, swamp and
   sea around the island.
 - **Constructs** — shield guardian. A bodyguard bound to whoever wears its amulet.

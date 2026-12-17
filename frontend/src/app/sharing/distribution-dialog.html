@@ -1,0 +1,129 @@
+<dialog
+  #deliveryDialog
+  (cancel)="deliveryBusy() && $event.preventDefault()"
+  aria-labelledby="delivery-title"
+  (close)="closed.emit()"
+  class="delivery-dialog"
+>
+  <h2 id="delivery-title">Share card</h2>
+  <div class="delivery-body">
+    @if (deliveryError()) {
+      <p role="alert">{{ deliveryError() }}</p>
+    }
+    @if (preview(); as p) {
+      <p>Review exactly what players will receive. Front-only cards remain flippable.</p>
+      @if (p.detailsImage && !previewDetailsReady()) { <p role="status">Open Details to review the additional image before confirming.</p> }
+      <div class="delivery-content">
+        <playing-card
+          [title]="p.visible.title"
+          [type]="p.visible.type"
+          [summary]="p.visible.summary"
+          [quote]="p.visible.quote ?? ''"
+          [tags]="p.visible.tags"
+          [backText]="p.visible.backText"
+          [stats]="deliveryVisibility() === 'stats' ? p.visible.stats ?? null : null"
+          [backRevealed]="deliveryVisibility() !== 'front'"
+          [artwork]="previewArtwork()"
+          [detailsImage]="previewDetailsImage()"
+          [context]="p.fingerprint"
+          [documentAvailable]="false"
+        />
+        <div class="delivery-controls">
+          <fieldset class="visibility" [disabled]="deliveryBusy() || uncertain()">
+            <legend>Player visibility</legend>
+            @for (choice of visibilityChoices; track choice.value) {
+              @if (choice.value !== 'stats' || p.visible.stats) {
+                <label>
+                  <input type="radio" name="visibility" [value]="choice.value"
+                    [checked]="deliveryVisibility() === choice.value"
+                    (change)="deliveryVisibility.set(choice.value)" />
+                  {{ choice.label }}
+                </label>
+              }
+            }
+          </fieldset>
+          <p class="muted">You can reveal more later. Reveals are permanent.</p>
+          <label
+            >Recipient
+            <select
+              aria-label="Recipient"
+              [disabled]="deliveryBusy() || uncertain()"
+              [ngModel]="destination()"
+              (ngModelChange)="destination.set($event)"
+            >
+              <option value="group">Group</option>
+              @for (player of players(); track player.id) {
+                <option [value]="player.id">{{ player.displayName }} · Unsorted{{ player.active ? '' : ' (inactive)' }}</option>
+              }
+            </select></label
+          >
+          @if (destination() === 'group') {
+            <label
+              >Group pile
+              <select
+                aria-label="Group pile"
+                [disabled]="deliveryBusy() || uncertain()"
+                [ngModel]="deliveryPile()"
+                (ngModelChange)="deliveryPile.set($event)"
+              >
+                <option value="">Unsorted</option>
+                @for (pile of piles(); track pile.id) {
+                  <option [value]="pile.id">{{ pile.name }}</option>
+                }
+                <option value="new">New pile…</option>
+              </select>
+            </label>
+            @if (deliveryPile() === 'new') {
+              <label
+                >New pile name
+                <input
+                  aria-label="New pile name"
+                  maxlength="200"
+                  [disabled]="deliveryBusy() || uncertain()"
+                  [ngModel]="newPileName()"
+                  (ngModelChange)="newPileName.set($event)"
+              /></label>
+            }
+          }
+          <fieldset class="visibility" [disabled]="deliveryBusy() || uncertain()">
+            <legend>Mode</legend>
+            <label>
+              <input type="radio" name="deliveryMode" [checked]="deliveryMode() === 'HANDOUT'"
+                (change)="deliveryMode.set('HANDOUT')" />
+              Handout <small>Information to read</small>
+            </label>
+            <label>
+              <input type="radio" name="deliveryMode" [checked]="deliveryMode() === 'INVENTORY'"
+                (change)="deliveryMode.set('INVENTORY')" />
+              Inventory <small>Items players can claim or the DM can transfer</small>
+            </label>
+          </fieldset>
+        </div>
+      </div>
+    }
+  </div>
+  <div class="dialog-actions delivery-footer">
+    <button matButton type="button" [disabled]="deliveryBusy()" (click)="deliveryDialog.close()">
+      Cancel
+    </button>
+    @if (!preview() && !deliveryBusy()) {
+      <button matButton type="button" (click)="reviewDelivery()">Review again</button>
+    }
+    <button
+      matButton
+      type="button"
+      [disabled]="
+        !preview() ||
+        !deliveryMode() ||
+        deliveryBusy() ||
+        !previewImageReady() ||
+        !previewDetailsReady() ||
+        (destination() === 'group' && deliveryPile() === 'new' && !newPileName().trim())
+      "
+      (click)="confirmDelivery()"
+    >
+      {{ uncertain() ? 'Retry delivery' : 'Confirm sharing' }}
+    </button>
+  </div>
+</dialog>
+

@@ -18,6 +18,8 @@ Before CF1 edits, inspection identified an existing Save Draft contract and test
 | PCP-R1.4 | SessionLibraryIntegrationTest C8 checks current quote and artwork at distribution and rejects an incomplete save. Sharing distribution tests cover independent copies, retry and disclosure. | C8 |
 | SCP-R1.1–R1.2 | SharingDistributionIntegrationTest quote preview invalidation, frozen retry after source removal | Passed whole-card restart equality and explicit quote player-payload assertion |
 | SCP-R1.3 | Historical empty-quote fingerprint assertion against predecessor bytes | Passed developer check |
+| SCP-R5.1 | SessionLibraryIntegrationTest C9 compares picker and review fields and both image identities and checks new delivery after member removal. The Sharing Chromium C9 journey checks the saved quote through picker, preview and frozen copy. | Retained content remains covered by the existing Sharing journeys. |
+| SCP-R5.2–R5.3 | The Sharing Chromium C9 journey covers two sessions, Group and personal recipients, transfer and removal. SessionLibraryIntegrationTest C9 changes each shareable field and separately replaces each image role, then checks legacy evidence, campaign isolation and restart. | The C9 browser journey uses synthetic campaigns in Chromium. |
 | SAP-R1.1–R1.2 | CardBackIntegrationTest current round trip/import including C7 linked quote refresh, retained evidence and historical v10; quote-specific v11 and invalid shape checks | Passed developer check |
 | WCP-R1.1–R1.2 | CardBackIntegrationTest recovery/copy; WritingRecoveryIntegrationTest detached histories; predecessor quote compatibility checks | Illustrated archive paths assessed through broad regression suite |
 

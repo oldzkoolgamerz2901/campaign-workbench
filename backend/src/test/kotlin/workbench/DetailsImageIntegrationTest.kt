@@ -157,7 +157,7 @@ class DetailsImageIntegrationTest : StringSpec({
         val restarted = context!!.getBean(PlayerCards::class.java)
         restarted.detailsImage(d.campaign, device.credential, card.id).getOrNull()!!.content.sha256 shouldBe hash
         restarted.detailsImage(d.campaign, "bad", card.id).isLeft() shouldBe true
-        context!!.getBean(SharingService::class.java).revoke(d.campaign, device.identity.device).isRight() shouldBe true
+        context!!.getBean(SharingService::class.java).deleteDevice(d.campaign, device.identity.player, device.identity.device).isRight() shouldBe true
         restarted.detailsImage(d.campaign, device.credential, card.id).isLeft() shouldBe true
     }
 })

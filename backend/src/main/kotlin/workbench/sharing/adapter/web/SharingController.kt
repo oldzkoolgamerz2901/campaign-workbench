@@ -49,10 +49,12 @@ class SharingController(private val sharing: SharingService) {
     @GetMapping("/players/{player}/devices")
     fun devices(@PathVariable campaign: UUID, @PathVariable player: UUID) = sharing.devices(campaign, player).response(noStore = true)
 
-    @Operation(operationId = "revokePlayerDevice")
-    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = DeviceData::class))])
-    @PostMapping("/devices/{device}/revoke", consumes = ["application/json"])
-    fun revoke(@PathVariable campaign: UUID, @PathVariable device: UUID) = sharing.revoke(campaign, device).response(noStore = true)
+    @Operation(operationId = "deletePlayerDevice")
+    @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = PlayerDevices::class))])
+    @DeleteMapping("/players/{player}/devices/{device}")
+    fun deleteDevice(@PathVariable campaign: UUID, @PathVariable player: UUID, @PathVariable device: UUID) =
+        sharing.deleteDevice(campaign, player, device).response(noStore = true)
+
     @Operation(operationId = "renameCampaignPlayer")
     @ApiResponse(responseCode = "200", content = [Content(schema = Schema(implementation = CampaignPlayerData::class))])
     @PutMapping("/players/{player}/name", consumes = ["application/json"])

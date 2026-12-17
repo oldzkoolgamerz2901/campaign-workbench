@@ -6,13 +6,36 @@ import workbench.platform.api.*
 import workbench.preparation.api.*
 import workbench.sharing.api.*
 import workbench.sharing.domain.BackDisclosure
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.MessageDigest
 import java.util.UUID
 
 class DistributionService(private val campaigns: Campaigns, private val prepared: PreparedCards,
     private val players: SharingStore, private val cards: SharedCardStore, private val tx: Transactions, private val clock: SharingClock, private val piles: PileStore) {
+    fun picker(campaign: UUID, session: UUID) = tx.run { either {
+        campaigns.configuration(campaign).bind()
+        val sources = prepared.shareSources(campaign, session).bind()
+        val copies = cards.activeCopies(campaign, sources.mapNotNull { it.card }.toSet()).groupBy { it.logicalCard }
+        SharePicker(sources.map { source ->
+            val visible = source.visible.sharedContent()
+            val artwork = source.artwork
+            val details = source.detailsImage
+            val reviewed = comparableFingerprint(visible, artwork, details)
+            val associated = copies[source.card].orEmpty().filter { it.legacyDraft == null || it.legacyDraft == source.draft }
+            val recipients = associated.groupBy { it.recipient }.map { (recipient, active) ->
+                val instances = active.map { copy ->
+                    val status = if (source.available) copy.compare(visible, artwork != null, details != null, reviewed)
+                        else SharedCopyStatus.UNKNOWN
+                    SharedCopySummary(copy.id, copy.visible.title, copy.mode, status)
+                }
+                SharedRecipientSummary(recipient, instances.size, instances.count { it.status == SharedCopyStatus.OUTDATED }, instances)
+            }
+            SharePickerCard(source.item, visible, artwork?.hash, details?.hash, source.available,
+                recipients.sumOf { it.total }, recipients.sumOf { it.outdated }, recipients)
+        })
+    } }
+
+    fun sourceImage(campaign: UUID, session: UUID, item: UUID, hash: String, details: Boolean) =
+        prepared.shareImage(campaign, session, item, hash, details)
+
     fun preview(campaign: UUID, request: PreviewSharedCard) = tx.run { either {
         campaigns.configuration(campaign).bind()
         val source = prepared.card(campaign, request.session, request.item).bind()
@@ -51,6 +74,11 @@ class DistributionService(private val campaigns: Campaigns, private val prepared
             ensureNotNull(cards.card(campaign,card.id)?.second) { missing() }
         }
     } }
+    fun destinationTotals(campaign: UUID) = tx.run { either {
+        campaigns.configuration(campaign).bind()
+        SharedDestinationTotals(cards.destinationTotals(campaign))
+    } }
+
     fun collection(campaign: UUID, recipient: UUID?) = tx.run { either {
         campaigns.configuration(campaign).bind()
         recipient?.let { ensureNotNull(players.player(campaign, it)) { missing() } }
@@ -60,37 +88,6 @@ class DistributionService(private val campaigns: Campaigns, private val prepared
         campaigns.configuration(campaign).bind()
         ensureNotNull(cards.artwork(campaign, card, details)) { missing() }
     } }
-    private fun fingerprint(source: PreparedCard): String {
-        val bytes = ByteArrayOutputStream()
-        DataOutputStream(bytes).use { out ->
-            fun field(value: String) { val b=value.toByteArray(Charsets.UTF_8); out.writeInt(b.size); out.write(b) }
-            val v=source.visible
-            field(if (v.stats != null) "shared-card-4" else if (source.detailsImage != null) "shared-card-3" else if (v.quote.isEmpty()) "shared-card-1" else "shared-card-2"); field(v.title); field(v.type); field(v.summary); out.writeInt(v.tags.size)
-            v.tags.forEach(::field); field(v.backText)
-            if (v.quote.isNotEmpty() || v.stats != null) field(v.quote)
-            v.stats?.let { s ->
-                listOf(s.subtitle, s.ac, s.hp, s.speed, s.initiative, s.cr, s.skills, s.vulnerabilities,
-                    s.resistances, s.immunities, s.gear, s.senses, s.languages).forEach(::field)
-                out.writeInt(s.abilities.size)
-                s.abilities.toSortedMap().forEach { (key, a) -> field(key); field(a.score); field(a.modifier); field(a.save) }
-                out.writeInt(s.sections.size)
-                s.sections.forEach { section ->
-                    field(section.title); out.writeInt(section.entries.size)
-                    section.entries.forEach { e ->
-                        field(e.name); field(e.text); out.writeBoolean(e.spellcasting != null)
-                        e.spellcasting?.let { field(it.ability); field(it.dc); field(it.spells) }
-                    }
-                }
-            }
-            field(source.artwork?.metadata?.hash.orEmpty())
-            source.artwork?.derivatives?.sortedBy { it.variant.name }?.forEach { field(it.variant.name); field(it.content.sha256) }
-            source.detailsImage?.let { image ->
-                field(image.metadata.hash)
-                image.derivatives.sortedBy { it.variant.name }.forEach { field(it.variant.name); field(it.content.sha256) }
-            }
-        }
-        return MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray()).joinToString("") { "%02x".format(it) }
-    }
     private fun invalidDestination() = Failure.Conflict("sharing.destination", "Destination is unavailable. Choose a current Group pile or Unsorted.")
     private fun changed() = Failure.Conflict("sharing.preview-changed", "Prepared card changed. Review a fresh preview before sharing.")
     private fun missing() = Failure.NotFound("sharing.card", "Card, artwork or recipient is unavailable.")

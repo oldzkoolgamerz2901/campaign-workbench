@@ -436,7 +436,9 @@ test('complete-side reader isolates text selection and Close gestures from card 
     // Closing the reader must leave ordinary card-surface dragging enabled.
     await startSurfaceDrag(page, card);
     await expect(page.locator('.cdk-drag-preview')).toBeVisible();
-    const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
+    const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true })
+      .locator('.pile-display');
+    await pile.scrollIntoViewIfNeeded();
     for (let pass = 0; pass < 3; pass++) {
       const target = (await pile.boundingBox())!;
       await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {
@@ -640,12 +642,14 @@ test('direct card gestures transfer individual cards and invalid drops do not mo
       .getByRole('article', { name: 'Read: NPC', exact: true });
     const target = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
     await source.scrollIntoViewIfNeeded();
-    const a = (await source.boundingBox())!,
-      b = (await target.boundingBox())!;
+    const a = (await source.boundingBox())!;
     await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
     await page.mouse.down();
     await page.mouse.move(a.x + a.width / 2 + 15, a.y + a.height / 2, { steps: 4 });
     await expect(page.locator('.cdk-drag-preview')).toBeVisible();
+    const dropZone = target.locator('.pile-display');
+    await dropZone.scrollIntoViewIfNeeded();
+    const b = (await dropZone.boundingBox())!;
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 25 });
     await page.mouse.up();
     await expect
@@ -824,12 +828,12 @@ test('flips preserve Play actions and notes across all locations and reset reope
       await target.getByRole('button', { name: 'Flip to back' }).press('Enter');
       await expect(target.locator('article')).toHaveClass(/flipping/);
       expect(
-        await target.locator('article').evaluate((el) => getComputedStyle(el).animationDuration),
+        await target.locator('.card-face').evaluate((el) => getComputedStyle(el).animationDuration),
       ).toBe('0.23s');
       await expect(
         target.getByRole('img', { name: `Card back: ${name}`, exact: true }),
       ).toBeVisible();
-      await expect(target.locator('svg')).toContainText(`Back of ${name}.`);
+      await expect(target.locator('card-layout-renderer svg')).toContainText(`Back of ${name}.`);
     };
     const before = await (await request.get(`${f.endpoint}/workspace`)).json();
     await flipBack(card('NPC'), 'NPC');
@@ -1150,7 +1154,10 @@ test('PUX-2 modal grid reorders across rows and uses each header destination wit
     await page.goto(f.url);
     const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
     const opener = pile.getByRole('button', { name: 'Show all: Pile 1', exact: true });
+    await pile.getByRole('button', { name: /^Card actions:/ }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
     await opener.click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
     const tray = page.getByRole('dialog', { name: 'Pile 1 · Show all', exact: true });
     await expect(tray.getByRole('button', { name: /Display cover/ })).toHaveCount(0);
     await expect(tray.getByLabel('Pile name', { exact: true })).toHaveCount(0);
@@ -1178,10 +1185,25 @@ test('PUX-2 modal grid reorders across rows and uses each header destination wit
       f.ids[0],
     );
     // Native popovers stay interactive above the native modal and retain keyboard ordering.
-    await tray.getByRole('button', { name: 'Card actions: NPC', exact: true }).press('Enter');
+    const npcTrigger = tray.getByRole('button', { name: 'Card actions: NPC', exact: true });
+    const sceneTrigger = tray.getByRole('button', { name: 'Card actions: Scene', exact: true });
     const actions = page.getByRole('group', { name: 'Actions for NPC', exact: true });
+    await npcTrigger.press('Enter');
     await expect(actions).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeHidden();
+    await expect(npcTrigger).toBeFocused();
+    await expect(tray).toBeVisible();
+    await npcTrigger.press('Enter');
+    await sceneTrigger.click();
+    await expect(actions).toBeHidden();
+    const sceneActions = page.getByRole('group', { name: 'Actions for Scene', exact: true });
+    await expect(sceneActions).toBeVisible();
+    await sceneTrigger.click();
+    await expect(sceneActions).toBeHidden();
+    await npcTrigger.press('Enter');
     await actions.getByRole('button', { name: 'Move earlier', exact: true }).press('Enter');
+    await expect(actions).toBeHidden();
     [ordered[1], ordered[2]] = [ordered[2], ordered[1]];
     await expect
       .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)

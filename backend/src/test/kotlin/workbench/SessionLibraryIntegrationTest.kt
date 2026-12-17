@@ -16,6 +16,8 @@ import workbench.preparation.application.*
 import workbench.preparation.domain.Session
 import workbench.playthroughs.api.*
 import workbench.sessionarchives.application.PortableSessionService
+import workbench.sharing.api.*
+import workbench.sharing.application.*
 import workbench.sources.api.*
 import workbench.sources.application.SourceService
 import workbench.writing.api.*
@@ -580,6 +582,251 @@ class SessionLibraryIntegrationTest : StringSpec({
         writing().save(campaign, created.id, SaveDraft(update.revision, update.fields.copy(title = ""))).isRight() shouldBe true
         cards.card(campaign, s.id, member).isLeft() shouldBe true
         service().add(campaign, s.id, request(campaign, s)).getOrNull()!!.items shouldBe listOf(member)
+    }
+
+    "C9 uses saved fields and both image identities to compare frozen copies through restart" {
+        val (campaign, _) = fresh("c9-copy-status")
+        val created = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        val original = created.fields.copy(title = "Guide", path = "guide.md", body = "Secret text")
+        val front = ImageFixtures.png(18, 12)
+        val details = ImageFixtures.png(24, 16)
+        var saved = writing().replaceImage(campaign, created.id, SaveDraft(0, original, "replace"), front.inputStream()).getOrNull()!!
+        saved = writing().replaceImage(campaign, created.id, SaveDraft(saved.revision, original,
+            detailsImageAction = "replace"), details.inputStream(), details = true).getOrNull()!!
+        val session = prep().create(campaign, CreateSession("Live", "")).getOrNull()!!
+        val addition = service().add(campaign, session.id, request(campaign, session)).getOrNull()!!
+        val member = addition.items.single()
+        fun distribution() = context!!.getBean(DistributionService::class.java)
+        fun picker() = distribution().picker(campaign, session.id).getOrNull()!!.items.single()
+        fun status() = picker().recipients.single().copies.single().status
+        fun save(fields: DraftFields) {
+            saved = writing().save(campaign, created.id, SaveDraft(saved.revision, fields)).getOrNull()!!
+        }
+        val preview = distribution().preview(campaign, PreviewSharedCard(session.id, member)).getOrNull()!!
+        picker().visible shouldBe preview.visible
+        picker().artwork shouldBe saved.image!!.hash
+        picker().detailsImage shouldBe saved.detailsImage!!.hash
+        val command = DistributeCard(UUID.randomUUID(), session.id, member, preview.fingerprint, SharingMode.INVENTORY, null)
+        val copy = distribution().distribute(campaign, command).getOrNull()!!
+        status() shouldBe SharedCopyStatus.CURRENT
+
+        save(original.copy(path = "renamed.md", body = "Another private body"))
+        status() shouldBe SharedCopyStatus.CURRENT
+        for (fields in listOf(
+            original.copy(title = "Renamed guide"), original.copy(type = "item"),
+            original.copy(summary = "Updated summary"), original.copy(tags = listOf("Harbour")),
+            original.copy(backText = "Updated back"), original.copy(quote = "Updated quote"),
+            original.copy(stats = DraftStats(hp = "12"))
+        )) {
+            save(fields)
+            status() shouldBe SharedCopyStatus.OUTDATED
+            picker().outdated shouldBe 1
+        }
+        save(original)
+        status() shouldBe SharedCopyStatus.CURRENT
+        for (replaceDetails in listOf(false, true)) {
+            val changed = ImageFixtures.png(32, 16)
+            fun replace(image: ByteArray) {
+                val save = if (replaceDetails) SaveDraft(saved.revision, original, detailsImageAction = "replace")
+                    else SaveDraft(saved.revision, original, "replace")
+                saved = writing().replaceImage(campaign, created.id, save, image.inputStream(), replaceDetails).getOrNull()!!
+            }
+            replace(changed)
+            status() shouldBe SharedCopyStatus.OUTDATED
+            distribution().distribute(campaign, command.copy(operation = UUID.randomUUID())).leftOrNull()!!.code shouldBe "sharing.preview-changed"
+            replace(if (replaceDetails) details else front)
+            status() shouldBe SharedCopyStatus.CURRENT
+        }
+
+        // Recreate predecessor provenance that recorded the authored origin but no explicit Library association.
+        jdbc().update("UPDATE sharing.card_content SET provenance=provenance - 'libraryCard' WHERE campaign=? AND id=?", campaign, copy.id)
+        status() shouldBe SharedCopyStatus.CURRENT
+        jdbc().update("UPDATE sharing.distribution SET parameters=parameters - 'fingerprint' WHERE campaign=? AND operation=?",
+            campaign, command.operation)
+        status() shouldBe SharedCopyStatus.UNKNOWN
+        picker().total shouldBe 1
+        picker().outdated shouldBe 0
+        jdbc().update("UPDATE sharing.distribution SET parameters=jsonb_set(parameters,'{fingerprint}',to_jsonb(?::text)) WHERE campaign=? AND operation=?",
+            command.fingerprint, campaign, command.operation)
+        jdbc().update("UPDATE sharing.card_content SET provenance=jsonb_set(provenance,'{draft}',to_jsonb(?::text)) WHERE campaign=? AND id=?",
+            UUID.randomUUID().toString(), campaign, copy.id)
+        picker().total shouldBe 0
+        jdbc().update("UPDATE sharing.card_content SET provenance=jsonb_set(provenance,'{draft}',to_jsonb(?::text)) WHERE campaign=? AND id=?",
+            created.id.toString(), campaign, copy.id)
+
+        val sameTitle = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        writing().save(campaign, sameTitle.id, SaveDraft(0, original.copy(path = "other-guide.md"))).isRight() shouldBe true
+        val otherSession = prep().create(campaign, CreateSession("Different logical card", "")).getOrNull()!!
+        val otherKey = library().list(campaign).getOrNull()!!.entries.single { it.draft == sameTitle.id }.key
+        service().add(campaign, otherSession.id, request(campaign, otherSession, otherKey)).isRight() shouldBe true
+        distribution().picker(campaign, otherSession.id).getOrNull()!!.items.single().total shouldBe 0
+
+        val (otherCampaign, _) = fresh("c9-foreign")
+        context!!.getBean(SharedCardStore::class.java).activeCopies(otherCampaign, setOf(created.card)) shouldBe emptyList()
+        distribution().picker(otherCampaign, session.id).isLeft() shouldBe true
+        context!!.close()
+        context = start()
+        status() shouldBe SharedCopyStatus.CURRENT
+        val current = addition.session
+        prep().save(campaign, current.id, SaveSession(current.revision, current.title, current.objective, current.notes, emptyList()))
+            .isRight() shouldBe true
+        distribution().distribute(campaign, command.copy(operation = UUID.randomUUID())).isLeft() shouldBe true
+        distribution().distribute(campaign, command).getOrNull()!!.id shouldBe copy.id
+    }
+
+    "SCP-R6: copy updates recheck the full selection and preserve distribution, placement and disclosure" {
+        val (campaign, _) = fresh("c10-copy-updates")
+        val created = writing().create(campaign, CreateDraft("npc", false)).getOrNull()!!
+        val original = created.fields.copy(title = "Guide", path = "guide.md", backText = "PRIVATE_BACK",
+            summary = "PRIVATE_SUMMARY", tags = listOf("PRIVATE_TAG"), stats = DraftStats(hp = "46"))
+        var saved = created
+        fun replace(details: Boolean, width: Int) {
+            val command = if (details) SaveDraft(saved.revision, saved.fields, detailsImageAction = "replace")
+                else SaveDraft(saved.revision, saved.fields, "replace")
+            saved = writing().replaceImage(campaign, saved.id, command, ImageFixtures.png(width, 12).inputStream(), details).getOrNull()!!
+        }
+        fun save(fields: DraftFields) {
+            saved = writing().save(campaign, saved.id, SaveDraft(saved.revision, fields)).getOrNull()!!
+        }
+        save(original)
+        replace(false, 18)
+        replace(true, 24)
+        val session = prep().create(campaign, CreateSession("Live", "")).getOrNull()!!
+        val addition = service().add(campaign, session.id, request(campaign, session)).getOrNull()!!
+        val member = addition.items.single()
+        val distribution = context!!.getBean(DistributionService::class.java)
+        val sharing = context!!.getBean(SharingService::class.java)
+        val lifecycle = context!!.getBean(CardLifecycleService::class.java)
+        val updates = context!!.getBean(CopyUpdateService::class.java)
+        val playerCards = context!!.getBean(PlayerCards::class.java)
+        val players = listOf("Mira", "Finn").map { sharing.add(campaign, AddCampaignPlayer(it)).getOrNull()!! }
+        val invite = sharing.invite(campaign, players.first().id).getOrNull()!!
+        val credential = sharing.redeem(campaign, invite.token).getOrNull()!!.credential
+        val groupPile = context!!.getBean(OrganizationService::class.java)
+            .organizeGroup(campaign, OrganizeCollection("CREATE", name = "Clues")).getOrNull()!!.piles.single()
+        val preview = distribution.preview(campaign, PreviewSharedCard(session.id, member)).getOrNull()!!
+        fun send(recipient: UUID? = null, back: Boolean = false, stats: Boolean = false, pile: UUID? = null): Pair<DistributeCard, SharedCardData> {
+            val command = DistributeCard(UUID.randomUUID(), session.id, member, preview.fingerprint, SharingMode.INVENTORY,
+                recipient, pile = pile, revealBack = back, revealStats = stats)
+            return command to distribution.distribute(campaign, command).getOrNull()!!
+        }
+        val (originalCommand, group) = send(pile = groupPile.id)
+        val (_, personal) = send(players.first().id, back = true, stats = true)
+        val (_, third) = send(players.last().id, back = true)
+        val (_, terminal) = send()
+        val (_, unproven) = send()
+        // A claimed legacy origin requires corroborating Writing draft identity.
+        jdbc().update("UPDATE sharing.card_content SET provenance = jsonb_set(provenance - 'libraryCard', '{draft}', to_jsonb(?::text)) WHERE campaign=? AND id=?",
+            UUID.randomUUID().toString(), campaign, unproven.id)
+        updates.review(campaign, unproven.id).isLeft() shouldBe true
+        fun snapshots() = jdbc().queryForList("SELECT id,content FROM sharing.shared_card WHERE campaign=? ORDER BY id", campaign)
+        fun placement() = jdbc().queryForList("SELECT id,recipient,state,mode,position,pile,back_revealed FROM sharing.shared_card WHERE campaign=? ORDER BY id", campaign)
+        fun history() = jdbc().queryForList("SELECT * FROM sharing.card_event WHERE campaign=? ORDER BY id", campaign)
+        fun stored(id: UUID) = context!!.getBean(SharedCardStore::class.java).retained(campaign, id)!!.card
+        fun review() = updates.review(campaign, group.id).getOrNull()!!
+        fun command(review: SharedCopyReview, selected: Set<UUID> = review.copies.map { it.card.id }.toSet()) =
+            ConfirmSharedCopyUpdate(UUID.randomUUID(), review.logicalCard, review.copies.filter { it.card.id in selected }
+                .associate { it.card.id.toString() to it.stamp })
+        val originalMembership = addition.session
+        lifecycle.removeByDm(campaign, terminal.id).isRight() shouldBe true
+        distribution.destinationTotals(campaign).getOrNull()!!.destinations.single { it.recipient == null }.total shouldBe 2L
+        // Simulate the persisted result of a pre-C11 restore.
+        jdbc().update("UPDATE sharing.shared_card SET state='ACTIVE' WHERE campaign=? AND id=?", campaign, terminal.id)
+        jdbc().update("""INSERT INTO sharing.card_event(campaign,card,kind,recipient,occurred_at)
+            SELECT campaign,id,'RESTORED',recipient,now() FROM sharing.shared_card WHERE campaign=? AND id=?""", campaign, terminal.id)
+        distribution.collection(campaign, null).getOrNull()!!.cards.any { it.id == terminal.id } shouldBe true
+        distribution.destinationTotals(campaign).getOrNull()!!.destinations.associate { it.recipient to it.total } shouldBe
+            mapOf(null to 3L, players.first().id to 1L, players.last().id to 1L)
+
+        save(original.copy(quote = "First update", stats = DraftStats(hp = "56")))
+        distribution.picker(campaign, session.id).getOrNull()!!.items.single().total shouldBe 3
+        val staleSource = command(review())
+        save(saved.fields.copy(quote = "Second update"))
+        val beforeStaleSource = snapshots()
+        updates.confirm(campaign, staleSource).isLeft() shouldBe true
+        snapshots() shouldBe beforeStaleSource
+
+        val staleDisclosure = command(review())
+        lifecycle.revealStats(campaign, third.id).isRight() shouldBe true
+        updates.confirm(campaign, staleDisclosure).isLeft() shouldBe true
+        snapshots() shouldBe beforeStaleSource
+
+        val staleRecipient = command(review())
+        lifecycle.transfer(campaign, personal.id, TransferSharedCard(players.last().id)).isRight() shouldBe true
+        lifecycle.transfer(campaign, personal.id, TransferSharedCard(players.first().id)).isRight() shouldBe true
+        updates.confirm(campaign, staleRecipient).isLeft() shouldBe true
+        snapshots() shouldBe beforeStaleSource
+
+        val staleRemoval = command(review())
+        lifecycle.removeByDm(campaign, third.id).isRight() shouldBe true
+        updates.confirm(campaign, staleRemoval).isLeft() shouldBe true
+        snapshots() shouldBe beforeStaleSource
+
+        val beforePlacement = placement()
+        val beforeHistory = history()
+        val previewed = review()
+        previewed.copies.map { it.card.id }.toSet() shouldBe setOf(group.id, personal.id)
+        previewed.copies.single { it.card.id == group.id }.card.visible.backText shouldBe ""
+        previewed.copies.single { it.card.id == personal.id }.card.visible.stats!!.hp shouldBe "56"
+        prep().save(campaign, session.id, SaveSession(originalMembership.revision, originalMembership.title,
+            originalMembership.objective, originalMembership.notes, emptyList())).isRight() shouldBe true
+        val selective = command(previewed, setOf(personal.id))
+        updates.confirm(campaign, selective).isRight() shouldBe true
+        stored(group.id) shouldBe group
+        stored(personal.id).visible.stats!!.hp shouldBe "56"
+        val afterSelective = snapshots()
+        updates.confirm(campaign, selective).isRight() shouldBe true
+        snapshots() shouldBe afterSelective
+        updates.confirm(campaign, selective.copy(copies = selective.copies + (group.id.toString() to "different"))).isLeft() shouldBe true
+
+        replace(true, 32)
+        val bulk = command(review())
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            val attempts = List(2) { pool.submit<Boolean> { updates.confirm(campaign, bulk).isRight() } }
+            attempts.map { it.get(10, TimeUnit.SECONDS) } shouldBe listOf(true, true)
+        } finally {
+            pool.shutdownNow()
+        }
+        placement() shouldBe beforePlacement
+        history() shouldBe beforeHistory
+        review().copies shouldBe emptyList()
+        stored(group.id).artworkKey shouldBe group.artworkKey
+        (stored(group.id).detailsImageKey != group.detailsImageKey) shouldBe true
+        val updatedDetails = playerCards.detailsImage(campaign, credential, group.id).getOrNull()!!.content.sha256
+        updatedDetails shouldBe stored(group.id).detailsImageKey
+        replace(false, 38)
+        updates.confirm(campaign, command(review())).isRight() shouldBe true
+        (stored(group.id).artworkKey != group.artworkKey) shouldBe true
+        stored(group.id).detailsImageKey shouldBe updatedDetails
+        stored(terminal.id) shouldBe terminal
+        stored(unproven.id) shouldBe unproven
+        distribution.distribute(campaign, originalCommand).getOrNull()!!.id shouldBe group.id
+
+        fun withhold(value: Any) {
+            val wire = context!!.getBean(ObjectMapper::class.java).writeValueAsString(value)
+            listOf("PRIVATE_BACK", "PRIVATE_SUMMARY", "PRIVATE_TAG", "statsRevealed", "PRIVATE_STATS").forEach {
+                wire.contains(it) shouldBe false
+            }
+        }
+        withhold(playerCards.collections(campaign, credential).getOrNull()!!.group.cards.single { it.id == group.id })
+        withhold(playerCards.layout(campaign, credential, group.id).getOrNull()!!)
+        save(saved.fields.copy(stats = null))
+        updates.confirm(campaign, command(review())).isRight() shouldBe true
+        stored(personal.id).statsRevealed shouldBe false
+        save(saved.fields.copy(stats = DraftStats(hp = "PRIVATE_STATS")))
+        val reintroduced = review()
+        reintroduced.copies.all { it.card.visible.stats == null } shouldBe true
+        updates.confirm(campaign, command(reintroduced)).isRight() shouldBe true
+        val mine = playerCards.collections(campaign, credential).getOrNull()!!.mine.cards.single { it.id == personal.id }
+        mine.visible.stats shouldBe null
+        val personalLayout = context!!.getBean(ObjectMapper::class.java)
+            .writeValueAsString(playerCards.layout(campaign, credential, personal.id).getOrNull()!!)
+        personalLayout.contains("PRIVATE_STATS") shouldBe false
+        withhold(lifecycle.claim(campaign, credential, group.id).getOrNull()!!)
+        withhold(lifecycle.remove(campaign, credential, group.id).getOrNull()!!)
+        lifecycle.revealStats(campaign, personal.id).isRight() shouldBe true
+        playerCards.collections(campaign, credential).getOrNull()!!.mine.cards.single { it.id == personal.id }.visible.stats!!.hp shouldBe "PRIVATE_STATS"
     }
 
     "HTTP contracts expose destination status, bounded commands, retired replacement and actionable errors" {

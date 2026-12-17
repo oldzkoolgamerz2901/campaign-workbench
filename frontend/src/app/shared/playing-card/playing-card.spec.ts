@@ -228,10 +228,10 @@ describe('CF2 viewer-local front text', () => {
     const select = vi.fn();
     first.componentInstance.select.subscribe(select);
     const control = first.nativeElement.querySelector('.text-visibility') as HTMLButtonElement;
-    expect(control.textContent).toContain('Hide text');
+    expect(control.getAttribute('aria-label')).toBe('Hide text');
     control.click();
     await first.whenStable();
-    expect(control.textContent).toContain('Show text');
+    expect(control.getAttribute('aria-label')).toBe('Show text');
     expect(control.getAttribute('aria-pressed')).toBe('false');
     expect(first.nativeElement.querySelector('.fallback')).toBeNull();
     expect(first.nativeElement.querySelector('.document')).not.toBeNull();

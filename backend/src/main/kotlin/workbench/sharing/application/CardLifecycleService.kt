@@ -52,17 +52,7 @@ class CardLifecycleService(private val campaigns: Campaigns, private val identit
         val state=if(current.card.mode==SharingMode.INVENTORY) "DISCARDED" else "WITHDRAWN"
         cards.transition(campaign,card,current.recipient,state,state,clock.now())
     } }
-    fun restore(campaign: UUID, card: UUID) = tx.run { either {
-        campaigns.configuration(campaign).bind()
-        val current=ensureNotNull(cards.retained(campaign,card)) { conflict() }
-        ensure(current.state!="ACTIVE") { conflict() }
-        cards.transition(campaign,card,current.recipient,"ACTIVE","RESTORED",clock.now())
-    } }
-    fun removed(campaign: UUID) = tx.run { either {
-        campaigns.configuration(campaign).bind()
-        RemovedSharedCards(cards.removed(campaign))
-    } }
-    private fun Raise<Failure>.active(campaign: UUID, card: UUID): RemovedSharedCard {
+    private fun Raise<Failure>.active(campaign: UUID, card: UUID): RetainedSharedCard {
         val current=ensureNotNull(cards.retained(campaign,card)) { conflict() }
         ensure(current.state=="ACTIVE") { conflict() }
         return current

@@ -1,0 +1,65 @@
+<dialog #dialog aria-labelledby="copy-update-title"
+  (cancel)="busy() && $event.preventDefault()" (close)="onClose()">
+  <h2 id="copy-update-title">Review copy updates</h2>
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  @if (busy() && !review()) { <p role="status">Loading copy review…</p> }
+  @if (review(); as result) {
+    @if (result.copies.length) {
+      <div class="review-content">
+        @if (preview(); as copy) {
+          <section aria-label="Recipient preview">
+            <h3>{{ copy.recipientName }} preview</h3>
+            <playing-card
+              [title]="copy.card.visible.title"
+              [type]="copy.card.visible.type"
+              [summary]="copy.card.visible.summary"
+              [quote]="copy.card.visible.quote ?? ''"
+              [tags]="copy.card.visible.tags"
+              [backText]="copy.card.visible.backText"
+              [stats]="copy.card.visible.stats ?? null"
+              [backRevealed]="copy.card.backRevealed"
+              [artwork]="front()"
+              [detailsImage]="details()"
+              [context]="result.sourceFingerprint"
+              [visibilityKey]="copy.card.id"
+              [documentAvailable]="false"
+            />
+            @if (copy.card.detailsImage && !detailsReady()) {
+              <p role="status">Open Details to review the additional image.</p>
+            }
+          </section>
+        }
+        <fieldset [disabled]="busy() || uncertain() || needsReview()">
+          <legend>Outdated copies</legend>
+          <button type="button" (click)="selectAll()">Select all eligible copies</button>
+          <ul>
+            @for (copy of result.copies; track copy.card.id) {
+              <li>
+                <label>
+                  <input type="checkbox" [checked]="selected().includes(copy.card.id)"
+                    (change)="select(copy.card.id, $any($event.target).checked)" />
+                  {{ copy.recipientName }} · {{ copy.card.mode === 'INVENTORY' ? 'Inventory' : 'Handout' }}
+                </label>
+                <button type="button" [attr.aria-label]="'Preview for ' + copy.recipientName"
+                  [attr.aria-pressed]="focused() === copy.card.id" (click)="focused.set(copy.card.id)">Preview</button>
+              </li>
+            }
+          </ul>
+        </fieldset>
+      </div>
+    } @else {
+      <p>No eligible outdated copies.</p>
+    }
+  }
+  <div class="dialog-actions">
+    <button type="button" [disabled]="busy()" (click)="close()">{{ uncertain() ? 'Close' : 'Cancel' }}</button>
+    @if (needsReview() || (error() && !review())) {
+      <button type="button" [disabled]="busy()" (click)="load()">Reload review</button>
+    }
+    @if (review()?.copies?.length && !needsReview()) {
+      <button type="button" [disabled]="!canConfirm()" (click)="confirm()">
+        {{ uncertain() ? 'Retry update' : 'Update ' + selected().length + (selected().length === 1 ? ' copy' : ' copies') }}
+      </button>
+    }
+  </div>
+</dialog>

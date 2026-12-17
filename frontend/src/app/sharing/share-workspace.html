@@ -20,165 +20,42 @@
     <p>Select a campaign to share with players.</p>
   } @else {
     <div class="share-layout">
-      <aside>
-        <section class="panel">
-          <h2>LAN sharing</h2>
-          <p role="status">{{ access()?.gateway?.enabled ? 'Enabled' : 'Disabled' }}</p>
-          @if (access()?.gateway?.enabled) {
-            <button matButton type="button" [disabled]="busy()" (click)="disable()">
-              Disable sharing
-            </button>
-          } @else {
-            <button matButton type="button" [disabled]="busy()" (click)="enable()">
-              Enable sharing
-            </button>
-          }
-          @if (access()?.gateway?.enabled) {
-            <label
-              >Local address
-              <select
-                aria-label="Local address"
-                [ngModel]="address()"
-                (ngModelChange)="endPairing(); address.set($event)"
-              >
-                @for (candidate of access()?.addresses || []; track candidate.address) {
-                  <option [value]="candidate.address">
-                    {{ candidate.address }} · {{ candidate.label }}
-                  </option>
-                }
-              </select></label
-            >
-            @if (address()) {
-              <p class="address">http://{{ address() }}:{{ access()?.gateway?.port }}</p>
-            }
-            <p class="muted">
-              Connect tablets to the same home Wi-Fi. A running server does not prove a tablet can
-              reach it.
-            </p>
-            @if (!access()?.playerAssetsReady) {
-              <p role="status">
-                The player interface is not ready. Restart the application and retry.
-              </p>
-            }
-          }
-        </section>
-        <section class="panel">
-          <div class="section-title">
-            <h2>Players</h2>
-            <button matButton type="button" [disabled]="busy()" (click)="openName()">
-              Add player
-            </button>
-          </div>
-          @for (player of players(); track player.id) {
-            <div class="player-row">
-              <div>
-                <strong>{{ player.displayName }}</strong
-                ><small
-                  >{{ player.active ? 'Active' : 'Inactive' }} · {{ player.pairedDevices }} paired
-                  devices</small
-                >
-              </div>
-              <div class="player-actions">
-                <button
-                  matButton
-                  type="button"
-                  [disabled]="busy() || !canPair() || !player.active"
-                  (click)="pair(player)"
-                >
-                  Pair device
-                </button>
-                <details>
-                  <summary [attr.aria-label]="'Manage ' + player.displayName">Manage</summary>
-                  <div class="menu">
-                    <button matButton type="button" [disabled]="busy()" (click)="openName(player)">
-                      Rename</button
-                    ><button matButton type="button" [disabled]="busy()" (click)="activate(player)">
-                      {{ player.active ? 'Deactivate' : 'Reactivate' }}</button
-                    ><button matButton type="button" [disabled]="busy()" (click)="manage(player)">
-                      Manage devices
-                    </button>
-                    <button matButton type="button" class="error" [disabled]="busy()" (click)="openDelete(player)">
-                      Delete player
-                    </button>
-                  </div>
-                </details>
-              </div>
-            </div>
-          } @empty {
-            <p class="muted">Add a player using their display name.</p>
-          }
-        </section>
-      </aside>
+      <div class="share-admin">
+        <span role="status">LAN sharing: {{ access() ? (access()?.gateway?.enabled ? 'Enabled' : 'Disabled') : 'Unavailable' }}</span>
+        <button matButton type="button" (click)="playersDialog.open()">Players ({{ players().length }})</button>
+        <button matButton type="button" (click)="lanSettings.open()">LAN settings</button>
+      </div>
       <div class="cards-workspace">
-        <section class="panel sources">
-          <div class="section-title">
-            <h2>Prepared session cards</h2>
-            <label
-              >Find card
-              <input
-                [ngModel]="filter()"
-                (ngModelChange)="filter.set($event)"
-                placeholder="Search titles"
-            /></label>
-          </div>
-          <div class="source-tray" cdkScrollable cdkDropList [cdkDropListSortingDisabled]="true">
-            @for (item of visibleItems(); track item.id) {
-              @let card = source(item);
-              <div
-                class="source-entry"
-                [sharingDrag]="{ kind: 'source', id: item.id }"
-                [dragDisabled]="busy() || lifecycleBusy() || !access()"
-              >
-                <playing-card
-                  [title]="card.title"
-                  [type]="card.type"
-                  [summary]="card.summary"
-                  [quote]="card.quote ?? ''"
-                  [tags]="card.tags"
-                  [backText]="card.backText" [stats]="item.stats ?? null"
-                  [artwork]="artwork(item)"
-                  [context]="item.id"
-                  [documentAvailable]="false"
-                />
-                <button
-                  matButton
-                  type="button"
-                  [disabled]="busy()"
-                  (mousedown)="$event.stopPropagation()"
-                  (touchstart)="$event.stopPropagation()"
-                  (click)="share(item)"
-                >
-                  Share {{ card.title }}
-                </button>
-              </div>
-            } @empty {
-              <p class="muted">
-                {{
-                  items().length
-                    ? 'No matching cards.'
-                    : 'Choose a prepared session above to see its cards.'
-                }}
-              </p>
-            }
-          </div>
-        </section>
+        <prepared-card-browser class="panel"
+          [campaign]="campaign()" [session]="session()" [items]="items()" [busy]="busy()"
+          [dragDisabled]="busy() || lifecycleBusy() || !access()"
+          [artwork]="artwork" [recipientName]="copyRecipientName"
+          (share)="share($event)" (reviewCopies)="reviewOutdatedCopies($event)"
+        />
         <section class="panel">
           <div class="section-title">
             <h2>Collections</h2>
-            <button matButton type="button" (click)="openRecovery()">Removed cards</button>
             <nav class="collection-destinations" aria-label="Collections">
               @for (destination of collectionDestinations(); track destination.id) {
                 <button
                   type="button"
                   [attr.aria-pressed]="collection() === destination.id"
                   [attr.aria-label]="destination.name"
+                  [attr.aria-describedby]="'collection-total-' + destination.id"
                   [sharingTarget]="{ kind: 'collection', collection: destination.id }"
                   [accepts]="acceptDestination(destination.id)"
                   (dropped)="gestureDrop($event)"
                   (click)="chooseCollection(destination.id)"
                 >
-                  {{ destination.name
-                  }}{{ newDestinations().includes(destination.id) ? ' · New' : '' }}
+                  {{ destination.name }}
+                  <span [id]="'collection-total-' + destination.id">
+                    @if (destinationTotals().get(destination.id); as total) {
+                      · {{ total }} {{ total === 1 ? 'card' : 'cards' }}
+                    } @else if (totalsReady()) {
+                      · 0 cards
+                    }
+                    @if (newDestinations().includes(destination.id)) { · New }
+                  </span>
                 </button>
               }
             </nav>
@@ -212,6 +89,17 @@
     </div>
   }
 </main>
+<share-players-dialog #playersDialog
+  [players]="players()" [busy]="busy()" [canPair]="canPair()" [error]="error()"
+  (nameRequested)="openName($event)" (pairRequested)="pair($event)"
+  (activeRequested)="activate($event)" (devicesRequested)="manage($event)"
+  (deleteRequested)="openDelete($event)"
+/>
+<share-lan-settings-dialog #lanSettings
+  [access]="access()" [address]="address()" [busy]="busy()" [error]="error()"
+  (enable)="enable()" (disable)="disable()" (addressChanged)="endPairing(); address.set($event)"
+/>
+<copy-update-dialog [campaign]="campaign()" (updated)="refresh(true)" (closed)="dialogClosed()" />
 <dialog
   #deleteDialog
   aria-labelledby="delete-player-title"
@@ -221,8 +109,7 @@
 >
   <h2 id="delete-player-title">Delete player?</h2>
   <p id="delete-player-warning">
-    Permanently delete <strong>{{ deleting()?.displayName }}</strong> and all their cards and piles,
-    including cards in recovery? Their paired devices will lose access. This cannot be undone.
+    Permanently delete <strong>{{ deleting()?.displayName }}</strong> and all their cards and piles? Their paired devices will lose access. This cannot be undone.
   </p>
   <div class="dialog-actions">
     <button matButton type="button" autofocus [disabled]="busy()" (click)="deleteDialog.close()">Cancel</button>
@@ -255,19 +142,29 @@
       <span
         >Device {{ device.id.slice(0, 8)
         }}<small
-          >{{ device.revokedAt ? 'Revoked' : 'Paired' }} · Last seen {{ device.lastSeenAt }}</small
+          >Last seen {{ device.lastSeenAt }}</small
         ></span
       >
-      @if (!device.revokedAt) {
-        <button matButton type="button" [disabled]="busy()" (click)="revoke(device)">
-          Revoke device
-        </button>
-      }
+      <button matButton type="button" [disabled]="busy()" (click)="openDeviceDelete(device)">
+        Delete device
+      </button>
     </div>
   } @empty {
     <p>No paired devices.</p>
   }
-  <button matButton type="button" (click)="devicesDialog.close()">Close</button>
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  <button #devicesClose matButton type="button" autofocus (click)="devicesDialog.close()">Close devices</button>
+</dialog>
+<dialog #deviceDeleteDialog aria-labelledby="delete-device-title"
+  (cancel)="busy() && $event.preventDefault()" (close)="deviceDeleteClosed()">
+  <h2 id="delete-device-title">Delete device?</h2>
+  <p>Permanently delete Device {{ deletingDevice()?.id?.slice(0, 8) }} for
+    <strong>{{ managed()?.displayName }}</strong>? The device will lose access and must pair again.</p>
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+  <div class="dialog-actions">
+    <button matButton type="button" autofocus [disabled]="busy()" (click)="deviceDeleteDialog.close()">Cancel</button>
+    <button matButton type="button" [disabled]="busy()" (click)="deleteDevice()">Delete device</button>
+  </div>
 </dialog>
 <dialog #pairDialog aria-labelledby="player-pair-title" class="pair-dialog" (close)="pairClosed()">
   <h2 id="player-pair-title">Pair device · {{ pairPlayer()?.displayName }}</h2>
@@ -314,143 +211,11 @@
   </div>
 </dialog>
 
-<dialog
-  #deliveryDialog
-  (cancel)="deliveryBusy() && $event.preventDefault()"
-  aria-labelledby="delivery-title"
-  (close)="dialogClosed()"
-  class="delivery-dialog"
->
-  <h2 id="delivery-title">Share card</h2>
-  <div class="delivery-body">
-    @if (deliveryError()) {
-      <p role="alert">{{ deliveryError() }}</p>
-    }
-    @if (preview(); as p) {
-      <p>Review exactly what players will receive. Front-only cards remain flippable.</p>
-      @if (p.detailsImage && !previewDetailsReady()) { <p role="status">Open Details to review the additional image before confirming.</p> }
-      <div class="delivery-content">
-        <playing-card
-          [title]="p.visible.title"
-          [type]="p.visible.type"
-          [summary]="p.visible.summary"
-          [quote]="p.visible.quote ?? ''"
-          [tags]="p.visible.tags"
-          [backText]="p.visible.backText"
-          [stats]="deliveryVisibility() === 'stats' ? p.visible.stats ?? null : null"
-          [backRevealed]="deliveryVisibility() !== 'front'"
-          [artwork]="previewArtwork()"
-          [detailsImage]="previewDetailsImage()"
-          [context]="p.fingerprint"
-          [documentAvailable]="false"
-        />
-        <div class="delivery-controls">
-          @if (p.visible.stats) {
-            <fieldset class="visibility" [disabled]="deliveryBusy() || uncertain()">
-              <legend>Player visibility</legend>
-              @for (choice of visibilityChoices; track choice.value) {
-                <label>
-                  <input type="radio" name="visibility" [value]="choice.value"
-                    [checked]="deliveryVisibility() === choice.value"
-                    (change)="deliveryVisibility.set(choice.value)" />
-                  {{ choice.label }}
-                </label>
-              }
-            </fieldset>
-            <p class="muted">You can reveal more later. Reveals are permanent.</p>
-          } @else {
-            <label>
-              <input type="checkbox" aria-label="Reveal back immediately"
-                [disabled]="deliveryBusy() || uncertain()"
-                [checked]="deliveryVisibility() === 'back'"
-                (change)="deliveryVisibility.set($any($event.target).checked ? 'back' : 'front')" />
-              Reveal back immediately
-            </label>
-            <p>{{ deliveryVisibility() === 'back' ? 'Back information will be shared.' : 'Back information stays hidden until you reveal it.' }}</p>
-          }
-          <label
-            >Recipient
-            <select
-              aria-label="Recipient"
-              [disabled]="deliveryBusy() || uncertain()"
-              [ngModel]="destination()"
-              (ngModelChange)="destination.set($event)"
-            >
-              <option value="group">Group Unsorted</option>
-              @for (player of players(); track player.id) {
-                <option [value]="player.id">{{ player.displayName }} · Unsorted</option>
-              }
-            </select></label
-          >
-          @if (destination() === 'group') {
-            <label
-              >Group destination
-              <select
-                aria-label="Group destination"
-                [disabled]="deliveryBusy() || uncertain()"
-                [ngModel]="deliveryPile()"
-                (ngModelChange)="deliveryPile.set($event)"
-              >
-                <option value="">Unsorted</option>
-                @for (pile of groupPiles(); track pile.id) {
-                  <option [value]="pile.id">{{ pile.name }}</option>
-                }
-                <option value="new">New pile…</option>
-              </select>
-            </label>
-            @if (deliveryPile() === 'new') {
-              <label
-                >New pile name
-                <input
-                  aria-label="New pile name"
-                  maxlength="200"
-                  [disabled]="deliveryBusy() || uncertain()"
-                  [ngModel]="newPileName()"
-                  (ngModelChange)="newPileName.set($event)"
-              /></label>
-            }
-          }
-          <label
-            >Mode
-            <select
-              aria-label="Mode"
-              [disabled]="deliveryBusy() || uncertain()"
-              [ngModel]="deliveryMode()"
-              (ngModelChange)="deliveryMode.set($event)"
-            >
-              <option value="">Choose mode</option>
-              <option value="HANDOUT">Handout</option>
-              <option value="INVENTORY">Inventory</option>
-            </select></label
-          >
-        </div>
-      </div>
-    }
-  </div>
-  <div class="dialog-actions delivery-footer">
-    <button matButton type="button" [disabled]="deliveryBusy()" (click)="deliveryDialog.close()">
-      Cancel
-    </button>
-    @if (!preview() && !deliveryBusy()) {
-      <button matButton type="button" (click)="reviewDelivery()">Review again</button>
-    }
-    <button
-      matButton
-      type="button"
-      [disabled]="
-        !preview() ||
-        !deliveryMode() ||
-        deliveryBusy() ||
-        !previewImageReady() ||
-        !previewDetailsReady() ||
-        (destination() === 'group' && deliveryPile() === 'new' && !newPileName().trim())
-      "
-      (click)="confirmDelivery()"
-    >
-      {{ uncertain() ? 'Retry delivery' : 'Confirm sharing' }}
-    </button>
-  </div>
-</dialog>
+<share-distribution-dialog [campaign]="campaign()" [session]="session()"
+  [players]="players()" [piles]="groupPiles()"
+  (closed)="dialogClosed()" (delivered)="afterDelivery($event)" (failed)="error.set($event)"
+  (pilesRequested)="loadGroupPiles()"
+/>
 
 <dialog #lifecycleDialog aria-labelledby="lifecycle-title" (close)="lifecycleCard.set(null)">
   <h2 id="lifecycle-title">{{ lifecycleAction() }} card</h2>
@@ -497,7 +262,9 @@
   } @else if (lifecycleAction() === 'Reveal stats') {
     <p>Permanently reveal all stats on this card to its current and future recipients.</p>
   } @else {
-    <p>Remove this card from its collection? It can be restored through Removed cards.</p>
+    <p>{{ lifecycleCard()?.mode === 'HANDOUT' ? 'Permanently withdraw' : 'Permanently remove' }}
+      <strong>{{ lifecycleCard()?.visible?.title }}</strong> from {{ removalDestination() }}?
+      This cannot be undone.</p>
   }
   @if (lifecycleError()) {
     <p role="alert">{{ lifecycleError() }}</p>
@@ -514,38 +281,8 @@
       @case ('Transfer') { Transfer now }
       @case ('Reveal back') { Reveal back now }
       @case ('Reveal stats') { Reveal stats now }
-      @default { Confirm removal }
+      @default { {{ lifecycleCard()?.mode === 'HANDOUT' ? 'Confirm withdrawal' : 'Confirm removal' }} }
     }
   </button>
   <button matButton type="button" (click)="lifecycleDialog.close()">Cancel</button>
-</dialog>
-<dialog #recoveryDialog aria-labelledby="recovery-title">
-  <h2 id="recovery-title">Removed cards</h2>
-  @if (lifecycleError()) {
-    <p role="alert">{{ lifecycleError() }}</p>
-  }
-  @for (entry of removedCards(); track entry.card.id) {
-    <div class="removed-card">
-      <p>
-        {{ entry.card.visible.title }} ·
-        {{ entry.card.mode === 'INVENTORY' ? 'Inventory' : 'Handout' }} ·
-        {{ entry.state === 'DISCARDED' ? 'Discarded' : 'Withdrawn' }} ·
-        {{ recipientName(entry.recipient) }}
-        @if (entry.card.visible.stats) { · {{ playerVisibility(entry.card) }} }
-      </p>
-      <button
-        matButton
-        type="button"
-        [disabled]="lifecycleBusy() || !access()"
-        (click)="restoreCard(entry)"
-      >
-        Restore {{ entry.card.visible.title }}
-      </button>
-    </div>
-  } @empty {
-    <p>No removed cards.</p>
-  }
-  <button #recoveryClose matButton type="button" (click)="recoveryDialog.close()">
-    Close removed cards
-  </button>
 </dialog>

@@ -38,7 +38,8 @@ class PlayerCardTransport {
   stale = false;
   onFailure: (error: unknown) => void = () => {};
   private readonly layouts = new Map<string, CardLayout>();
-  private readonly disclosures = new Map<string, 'front' | 'back' | 'stats'>();
+  private readonly layoutIdentities = new Map<string, string>();
+  private imageKeys = new Set<string>();
   // Bounded session memory for local reading, never browser-persistent offline storage.
   private readonly images = new Map<string, Blob>();
   private accessible = new Set<string>();
@@ -46,28 +47,37 @@ class PlayerCardTransport {
   clear() {
     ++this.generation;
     this.layouts.clear();
-    this.disclosures.clear();
+    this.layoutIdentities.clear();
+    this.imageKeys.clear();
     this.images.clear();
     this.accessible.clear();
     this.credential = '';
   }
   retain(cards: SharedCardData[]) {
     this.accessible = new Set(cards.map((card) => card.id));
+    this.imageKeys = new Set(cards.flatMap((card) => [
+      ...(card.artwork ? [this.imageKey(card, false)] : []),
+      ...(card.detailsImage ? [this.imageKey(card, true)] : []),
+    ]));
     for (const card of cards) {
-      const disclosure = !card.backRevealed ? 'front' : card.visible.stats ? 'stats' : 'back';
-      if (this.disclosures.get(card.id) !== disclosure) this.layouts.delete(card.id);
-      this.disclosures.set(card.id, disclosure);
+      const identity = JSON.stringify([card.backRevealed, card.visible]);
+      if (this.layoutIdentities.get(card.id) !== identity) this.layouts.delete(card.id);
+      this.layoutIdentities.set(card.id, identity);
     }
-    for (const id of this.disclosures.keys()) if (!this.accessible.has(id)) this.disclosures.delete(id);
+    for (const id of this.layoutIdentities.keys()) if (!this.accessible.has(id)) this.layoutIdentities.delete(id);
     for (const id of this.layouts.keys()) if (!this.accessible.has(id)) this.layouts.delete(id);
-    for (const key of this.images.keys()) if (!this.accessible.has(key.startsWith('details:') ? key.slice(8) : key)) this.images.delete(key);
+    for (const key of this.images.keys()) if (!this.imageKeys.has(key)) this.images.delete(key);
   }
-  artwork(id: string) { return this.image(id, false); }
-  detailsImage(id: string) { return this.image(id, true); }
-  private image(id: string, details: boolean) {
-    const key = details ? `details:${id}` : id;
+  artwork(card: SharedCardData) { return this.image(card, false); }
+  detailsImage(card: SharedCardData) { return this.image(card, true); }
+  private imageKey(card: SharedCardData, details: boolean) {
+    return details ? `details:${card.id}:${card.detailsImageKey ?? ''}` : `front:${card.id}:${card.artworkKey ?? ''}`;
+  }
+  private image(card: SharedCardData, details: boolean) {
+    const id = card.id;
+    const key = this.imageKey(card, details);
     const cached = this.images.get(key);
-    if (cached && this.accessible.has(id)) {
+    if (cached && this.imageKeys.has(key)) {
       this.images.delete(key);
       this.images.set(key, cached);
       return of(cached);
@@ -76,7 +86,7 @@ class PlayerCardTransport {
     return (details ? this.api.getPlayerDetailsImage(id, `Bearer ${this.credential}`) : this.api.getPlayerCardArtwork(id, `Bearer ${this.credential}`)).pipe(
       tap({
         next: (image) => {
-          if (generation !== this.generation || !this.accessible.has(id)) return;
+          if (generation !== this.generation || !this.imageKeys.has(key)) return;
           this.images.delete(key);
           this.images.set(key, image);
           if (this.images.size > 16) this.images.delete(this.images.keys().next().value!);
@@ -91,12 +101,12 @@ class PlayerCardTransport {
     const cached = this.layouts.get(id);
     if (this.stale && cached) return of(cached);
     const credential = this.credential;
-    const disclosure = this.disclosures.get(id);
+    const identity = this.layoutIdentities.get(id);
     const generation = this.generation;
     return this.api.getPlayerCardLayout(id, `Bearer ${credential}`).pipe(
       tap({
         next: (layout) => {
-          if (generation === this.generation && this.accessible.has(id) && this.disclosures.get(id) === disclosure)
+          if (generation === this.generation && this.accessible.has(id) && this.layoutIdentities.get(id) === identity)
             this.layouts.set(id, layout);
         },
         error: (error) => {
@@ -187,7 +197,7 @@ function readSaved(): Saved {
             [actions]="cardActions"
             [disabled]="state() !== 'connected' || commandBusy()"
             (command)="cardCommand($event)"
-            [identity]="identity()!.campaign + screen()"
+            [identity]="identity()!.campaign + '/' + identity()!.player + '/' + screen()"
           />
         </section>
       }
@@ -196,7 +206,7 @@ function readSaved(): Saved {
       }
     </main>
     <dialog #removeDialog aria-label="Remove inventory" (close)="removeCard.set(null)">
-      <p>Remove {{ removeCard()?.visible?.title }} from My Cards? Your DM can restore it.</p>
+      <p>Permanently remove {{ removeCard()?.visible?.title }} from My Cards? This cannot be undone.</p>
       <button
         type="button"
         [disabled]="commandBusy() || state() !== 'connected'"
@@ -274,8 +284,6 @@ function readSaved(): Saved {
       min-height: 44px;
     }
     main {
-      max-width: 1000px;
-      margin: auto;
       padding: 1.4rem;
     }
     .identity {
@@ -464,14 +472,14 @@ export class PlayerApp implements OnDestroy {
   private loaded = false;
   private refreshing = false;
   readonly detailsImage = (card: SharedCardData): ArtworkSource | null => card.detailsImage ? {
-    key: `player-details:${this.identity()?.campaign}:${card.id}`,
-    load: () => this.transport.detailsImage(card.id),
+    key: `player-details:${this.identity()?.campaign}:${card.id}:${card.detailsImageKey ?? ''}`,
+    load: () => this.transport.detailsImage(card),
   } : null;
   readonly artwork = (card: SharedCardData): ArtworkSource | null =>
     card.artwork
       ? {
-          key: `${this.identity()?.campaign}.${card.id}`,
-          load: () => this.transport.artwork(card.id),
+          key: `${this.identity()?.campaign}.${card.id}.${card.artworkKey ?? ''}`,
+          load: () => this.transport.artwork(card),
         }
       : null;
   private clearCards() {

@@ -134,8 +134,9 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     const review = page.getByRole('dialog', { name: 'Share card', exact: true });
     await expect(review).toBeVisible();
     expect((await collection()).cards).toHaveLength(0);
-    await expect(review.getByLabel('Mode', { exact: true })).toHaveValue('');
-    await review.getByLabel('Mode', { exact: true }).selectOption('INVENTORY');
+    await expect(review.getByRole('radio', { name: /^Handout/ })).not.toBeChecked();
+    await expect(review.getByRole('radio', { name: /^Inventory/ })).not.toBeChecked();
+    await review.getByRole('radio', { name: /^Inventory/ }).check();
     await review.getByRole('button', { name: 'Confirm sharing' }).click();
     await expect(review).not.toBeVisible();
     const first = (await collection()).cards[0];
@@ -145,7 +146,10 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await editor.getByRole('button', { name: 'Save organization' }).click();
     const pile = page.getByRole('region', { name: 'Found', exact: true });
     await expect(pile).toBeVisible();
+    await pile.getByLabel('Actions for pile Found').click();
+    await expect(pile.getByRole('button', { name: 'Delete pile' })).toBeVisible();
     await drag(page, page.locator(`[data-shared-card="${first.id}"]`), pile);
+    await expect(pile.getByRole('button', { name: 'Delete pile' })).toBeHidden();
     await expect.poll(async () => (await collection()).cards[0].pile).not.toBeNull();
     await pile.getByRole('button', { name: 'Show all', exact: true }).click();
     const all = page.getByRole('dialog', { name: 'Show all cards', exact: true });
@@ -232,8 +236,18 @@ test('G3.5 direct distribution, organization, modal claim, transfer and confirme
     await expect.poll(async () => (await collection(player.id)).cards[0].pile).toBeNull();
     await personalAll.getByRole('button', { name: 'Close pile' }).click();
     // A control tap must flip without starting a drag or opening the expanded reader.
-    await personal.getByRole('button', { name: 'Flip to back', exact: true }).tap();
+    const flipButton = personal.getByRole('button', { name: 'Flip to back', exact: true });
+    await flipButton.scrollIntoViewIfNeeded();
+    const flipBounds = (await flipButton.boundingBox())!;
+    const flipX = flipBounds.x + flipBounds.width / 2;
+    const flipY = flipBounds.y + flipBounds.height / 2;
+    await tablet.touchscreen.tap(flipX, flipY);
     await expect(personal.locator('article')).toHaveAttribute('data-side', 'back');
+    await expect(personal.locator('article')).not.toHaveClass(/flipping/);
+    expect(await personal.getByRole('button', { name: 'Flip to front' }).boundingBox()).toEqual(flipBounds);
+    await tablet.touchscreen.tap(flipX, flipY);
+    await expect(personal.locator('article')).toHaveAttribute('data-side', 'front');
+    await expect(personal.locator('article')).not.toHaveClass(/flipping/);
     await expect(
       tablet.getByRole('dialog', { name: 'Expanded card', exact: true }),
     ).not.toBeVisible();

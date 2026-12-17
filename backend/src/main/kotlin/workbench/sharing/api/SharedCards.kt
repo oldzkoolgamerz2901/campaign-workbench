@@ -26,7 +26,20 @@ data class SharedCardData(@field:Schema(requiredMode = Schema.RequiredMode.REQUI
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val pile: UUID? = null,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val backRevealed: Boolean = true, val detailsImage: Boolean = false,
     @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-    val statsRevealed: Boolean? = null)
+    val statsRevealed: Boolean? = null,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val artworkKey: String? = null,
+    @get:com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    val detailsImageKey: String? = null)
+data class SharedDestinationTotal(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val total: Long,
+)
+
+data class SharedDestinationTotals(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val destinations: List<SharedDestinationTotal>,
+)
+
 data class SharedCollection(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val cards: List<SharedCardData>,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val piles: List<SharedPile> = emptyList())
 data class PlayerCollections(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val identity: PlayerIdentity,
@@ -42,11 +55,30 @@ interface PlayerCards {
 
 
 data class TransferSharedCard(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?, val pile: UUID? = null)
-data class RemovedSharedCard(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val card: SharedCardData,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val state: String)
-data class RemovedSharedCards(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val cards: List<RemovedSharedCard>)
 interface PlayerCardCommands {
     fun claim(campaign: UUID, credential: String?, card: UUID): Either<Failure, SharedCardData>
     fun remove(campaign: UUID, credential: String?, card: UUID): Either<Failure, SharedCardData>
 }
+
+enum class SharedCopyStatus { CURRENT, OUTDATED, UNKNOWN }
+
+data class SharedCopySummary(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val title: String,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val mode: SharingMode,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val status: SharedCopyStatus)
+data class SharedRecipientSummary(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val recipient: UUID?,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val total: Int,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val outdated: Int,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val copies: List<SharedCopySummary>)
+data class SharePickerCard(
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val visible: SharedCardContent,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val artwork: String?,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val detailsImage: String?,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val available: Boolean,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val total: Int,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val outdated: Int,
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val recipients: List<SharedRecipientSummary>)
+data class SharePicker(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val items: List<SharePickerCard>)

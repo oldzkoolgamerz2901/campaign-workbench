@@ -14,6 +14,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MatMenuModule } from '@angular/material/menu';
+import { MaterialActionMenu } from '../shared/action-menu/action-menu';
 import { WorkbenchHeader, WorkbenchMode } from '../shared/workbench-header/workbench-header';
 import { MatButtonModule } from '@angular/material/button';
 import { Subscription, firstValueFrom } from 'rxjs';
@@ -39,6 +40,7 @@ import { WritingState } from './writing-state';
     FormsModule,
     MatButtonModule,
     MatMenuModule,
+    MaterialActionMenu,
     WorkbenchHeader,
     CampaignControls,
     PlayingCard,

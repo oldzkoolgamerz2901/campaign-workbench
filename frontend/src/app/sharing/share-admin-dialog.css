@@ -1,0 +1,92 @@
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.8rem;
+}
+.section-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.section-title h2 {
+  margin: 0;
+}
+.muted,
+small {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.address {
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+label {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.8rem 0;
+}
+input,
+select,
+textarea,
+button {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+button,
+summary {
+  min-height: 40px;
+  cursor: pointer;
+}
+.player-row {
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.player-row strong {
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  margin-top: 0.2rem;
+}
+.player-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  align-items: center;
+}
+details {
+  position: relative;
+}
+summary {
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+}
+.menu {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  min-width: 170px;
+  padding: 0.4rem;
+  display: grid;
+  gap: 0.3rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 22px #0008;
+}
+dialog {
+  width: min(560px, calc(100vw - 2rem));
+  max-height: 90vh;
+  box-sizing: border-box;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 1.5rem;
+}
+dialog::backdrop {
+  background: #0009;
+}

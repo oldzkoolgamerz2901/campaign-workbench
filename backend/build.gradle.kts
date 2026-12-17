@@ -103,7 +103,7 @@ tasks.register<JavaExec>("checkDevStartup") {
 }
 
 tasks.processResources {
-    from("../docs/Enemies") {
+    from("../Enemies") {
         include("**/*.md")
         exclude("**/README.md", "**/scans/**")
         into("enemies")

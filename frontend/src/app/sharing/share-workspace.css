@@ -2,8 +2,6 @@
   display: block;
 }
 .share-desk {
-  max-width: 1500px;
-  margin: auto;
   padding: 1.2rem;
 }
 h1 {
@@ -11,11 +9,9 @@ h1 {
 }
 .share-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
 }
-aside,
 .cards-workspace {
   display: grid;
   gap: 1rem;
@@ -106,18 +102,6 @@ summary {
   border: 1px solid var(--line);
   box-shadow: 0 6px 22px #0008;
 }
-.source-tray {
-  display: flex;
-  gap: 1rem;
-  overflow: auto;
-  padding: 1rem 0;
-  align-items: start;
-  min-height: 120px;
-}
-.source-tray playing-card {
-  flex: 0 0 320px;
-  width: 320px;
-}
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -168,113 +152,27 @@ dialog::backdrop {
 .error {
   color: var(--mat-sys-error);
 }
-@media (max-width: 850px) {
-  .share-layout {
-    grid-template-columns: 1fr;
-  }
-  aside {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 @media (max-width: 550px) {
-  aside {
-    grid-template-columns: 1fr;
-  }
   .share-desk {
     padding: 0.8rem;
   }
-  .source-tray playing-card {
-    flex-basis: 220px;
-    width: 220px;
-  }
 }
 
-.source-entry {
-  flex: 0 0 320px;
-  width: 320px;
-}
-.delivery-dialog > playing-card {
-  display: block;
-  width: min(100%, 300px);
-  margin: auto;
-}
-@media (max-width: 550px) {
-  .source-entry {
-    flex-basis: 220px;
-    width: 220px;
-  }
-}
-
-.delivery-dialog[open] {
-  display: flex;
-  flex-direction: column;
-  width: min(850px, calc(100vw - 2rem));
-  max-height: 92dvh;
-  overflow: hidden;
-}
-.delivery-dialog h2 {
-  flex: none;
-  margin: 0 0 0.5rem;
-}
-.delivery-body {
-  min-height: 0;
-  overflow: auto;
-}
-.delivery-content {
-  display: grid;
-  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
-}
-.delivery-content playing-card {
-  display: block;
-  width: 100%;
-}
-.delivery-controls {
-  min-width: 0;
-}
-.delivery-controls label {
-  display: block;
-  margin: 0.5rem 0;
-}
-.delivery-controls select,
-.delivery-controls input {
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-.delivery-controls .visibility {
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  min-width: 0;
-  margin: 0;
-}
-.visibility legend {
-  color: var(--accent);
-}
-.visibility label {
+.share-admin {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--panel);
+  border-radius: 0 0 8px 8px;
+  padding-inline: 0.6rem;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.collection-destinations {
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
-  cursor: pointer;
-}
-.visibility input[type='radio'] {
-  width: 1.1rem;
-  height: 1.1rem;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.delivery-footer {
-  flex: none;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-@media (max-width: 600px) {
-  .delivery-content {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .delivery-content playing-card {
-    max-width: 230px;
-    margin: auto;
-  }
 }

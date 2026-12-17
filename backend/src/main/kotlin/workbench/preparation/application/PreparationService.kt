@@ -131,11 +131,14 @@ class PreparationService(private val campaigns: Campaigns, private val store: Se
         ensure(valid(result.copy(sceneLinks = emptyList(), items = result.items.filter { it.provenance.kind != "library" })) && after.items.all { text(it.notes) } && validLinks(runtime(after)) && after.items.size <= 1000) { invalid("Session text or item limits exceeded.") }
         store.put(after); images.prune(campaign); result
     } }
-    internal fun forDistribution(campaign: UUID, id: UUID, item: UUID): Either<Failure, PreparedItemData> = either {
+    internal fun distributionMember(campaign: UUID, id: UUID, item: UUID): Either<Failure, PreparedItem> = either {
         campaigns.configuration(campaign).bind()
-        val member = ensureNotNull(load(campaign, id).bind().items.find { it.id == item }) {
+        ensureNotNull(load(campaign, id).bind().items.find { it.id == item }) {
             Failure.NotFound("sharing.source", "Session item is unavailable.")
         }
+    }
+
+    internal fun forDistribution(campaign: UUID, member: PreparedItem): Either<Failure, PreparedItemData> = either {
         val key = member.libraryCard ?: run {
             ensure(member.capturedSource?.classification?.issues?.none { it.code == "session.incomplete" } != false) {
                 invalid("An incomplete archived card cannot be shared.")

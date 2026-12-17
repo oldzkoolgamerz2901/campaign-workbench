@@ -9,7 +9,7 @@ import workbench.preparation.application.*
 @Configuration
 class PreparationConfiguration {
     @Bean fun cardChanges(store: SessionStore, images: PreparationImageStore, play: workbench.preparation.api.SceneConsequences) = CardChangeService(store, images, play)
-    @Bean fun preparedCardService(preparation: PreparationService, tx: Transactions) = PreparedCardService(preparation, tx)
+    @Bean fun preparedCardService(preparation: PreparationService, writing: workbench.writing.api.SessionDrafts, tx: Transactions) = PreparedCardService(preparation, writing, tx)
     @Bean fun sessionLibraryService(campaigns: Campaigns, library: workbench.writing.api.CardLibraries, preparation: PreparationService, tx: Transactions) = SessionLibraryService(campaigns, library, preparation, tx)
     @Bean fun preparationTransfers(service: PreparationService, images: PreparationImageStore) = PreparationTransferFacade(service, images)
     @Bean fun preparedArtworkService(preparation: PreparationService, tx: Transactions) = PreparedArtworkService(preparation, tx)

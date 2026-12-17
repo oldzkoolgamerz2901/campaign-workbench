@@ -31,6 +31,9 @@ import java.util.concurrent.*
 
 class DistributionSources : PreparedCards {
     @Volatile var source: PreparedCard? = null
+    override fun shareSources(campaign: UUID, session: UUID) = Either.Right(emptyList<workbench.preparation.api.PreparedShareSource>())
+    override fun shareImage(campaign: UUID, session: UUID, item: UUID, hash: String, details: Boolean) =
+        Either.Left(Failure.NotFound("test.source", "Source image unavailable"))
     override fun card(campaign: UUID, session: UUID, item: UUID): Either<Failure,PreparedCard> =
         source?.let { Either.Right(it) } ?: Either.Left(Failure.NotFound("test.source","Source removed"))
 }
@@ -104,7 +107,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         sharing().delete(campaign, player.id).isRight() shouldBe true
         sharing().identify(campaign, device.credential).isLeft() shouldBe true
         sharing().redeem(campaign, invite.token).isLeft() shouldBe true
-        life.restore(campaign, discarded).isLeft() shouldBe true
+        life.removeByDm(campaign, discarded).isLeft() shouldBe true
         distribution().distribute(campaign, group).isLeft() shouldBe true
         val store = context!!.getBean(SharedCardStore::class.java)
         listOf(claimed, handout, discarded).forEach { id ->
@@ -210,7 +213,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         recovered.id shouldBe card.id
         recovered.visible.quote shouldBe ""
     }
-    "CD3 front-only defaults withhold information across every player projection and preserve it through hidden lifecycle recovery" {
+    "CD3 front-only defaults withhold information across every player projection and preserve it through lifecycle changes and restart" {
         val (player, device) = paired()
         sources().source = sources().source!!.let { it.copy(visible = it.visible.copy(
             summary = "CD3_SECRET_SUMMARY", tags = listOf("CD3_SECRET_TAG"), backText = "CD3_SECRET_BACK", stats = workbench.preparation.api.PreparedStats(ac = "CD5_SECRET_AC", sections = listOf(workbench.preparation.api.PreparedStatSection("CD5_SECRET_SECTION", listOf(workbench.preparation.api.PreparedStatEntry(text = "CD5_SECRET_ENTRY"))))))) }
@@ -233,9 +236,6 @@ class SharingDistributionIntegrationTest : StringSpec({
         val lifecycle = context!!.getBean(CardLifecycleService::class.java)
         safe(lifecycle.claim(campaign, device.credential, card.id).getOrNull()!!)
         safe(organization.organize(campaign, device.credential, OrganizeCollection("CREATE", name = "Personal hidden")).getOrNull()!!)
-        safe(lifecycle.remove(campaign, device.credential, card.id).getOrNull()!!)
-        lifecycle.revealBack(campaign, card.id).isLeft() shouldBe true
-        lifecycle.restore(campaign, card.id).getOrNull()!!.backRevealed shouldBe false
         lifecycle.transfer(campaign, card.id, TransferSharedCard(null)).getOrNull()!!.backRevealed shouldBe false
         context!!.close(); context = start(); sources().source = null
         val read = collections().collections(campaign, device.credential).getOrNull()!!.group.cards.single { it.id == card.id }
@@ -277,7 +277,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         cards.single { it.id == hidden.id }.visible.stats shouldBe null
     }
 
-    "SCP-R4.3 EN-09 EN-10 stats reveal is progressive and permanent across placement, recovery and retries" {
+    "SCP-R4.3 EN-09 EN-10 stats reveal is progressive and permanent across placement, removal and retries" {
         val (player, device) = paired()
         val lifecycle = context!!.getBean(CardLifecycleService::class.java)
         val org = context!!.getBean(OrganizationService::class.java)
@@ -292,9 +292,6 @@ class SharingDistributionIntegrationTest : StringSpec({
         val moved = org.organizeGroup(campaign, device.credential, OrganizeCollection("MOVE", card = card.id, pile = pile.id)).getOrNull()!!
         moved.cards.single { it.id == card.id }.visible.stats shouldBe null
         lifecycle.claim(campaign, device.credential, card.id).getOrNull()!!.visible.stats shouldBe null
-        lifecycle.remove(campaign, device.credential, card.id).getOrNull()!!.visible.stats shouldBe null
-        lifecycle.revealStats(campaign, card.id).isLeft() shouldBe true
-        lifecycle.restore(campaign, card.id).getOrNull()!!.statsRevealed shouldBe false
         val placed = lifecycle.transfer(campaign, card.id, TransferSharedCard(null, pile.id)).getOrNull()!!
         lifecycle.revealStats(other, card.id).isLeft() shouldBe true
         val pool = Executors.newFixedThreadPool(2)
@@ -306,9 +303,9 @@ class SharingDistributionIntegrationTest : StringSpec({
         jdbc().queryForObject("SELECT count(*) FROM sharing.card_event WHERE card=? AND kind='STATS_REVEALED'", Long::class.java, card.id) shouldBe 1L
         lifecycle.transfer(campaign, card.id, TransferSharedCard(player.id)).getOrNull()!!.statsRevealed shouldBe true
         lifecycle.remove(campaign, device.credential, card.id).getOrNull()!!.visible.stats!!.ac shouldBe "17"
-        lifecycle.restore(campaign, card.id).getOrNull()!!.statsRevealed shouldBe true
+        lifecycle.revealStats(campaign, card.id).isLeft() shouldBe true
         distribution().distribute(campaign, req).getOrNull()!!.statsRevealed shouldBe true
-        collections().collections(campaign, device.credential).getOrNull()!!.mine.cards.single { it.id == card.id }.visible.stats!!.ac shouldBe "17"
+        collections().collections(campaign, device.credential).getOrNull()!!.mine.cards.none { it.id == card.id } shouldBe true
     }
 
     "CD3 concurrent Reveal back is permanent and idempotent without changing frozen content placement or retry intent" {
@@ -334,10 +331,9 @@ class SharingDistributionIntegrationTest : StringSpec({
         distribution().distribute(campaign, req.copy(revealBack = true)).isLeft() shouldBe true
         lifecycle.revealBack(other, card.id).isLeft() shouldBe true
         lifecycle.removeByDm(campaign, card.id).isRight() shouldBe true
-        lifecycle.restore(campaign, card.id).getOrNull()!!.backRevealed shouldBe true
         context!!.close(); context = start(); sources().source = null
         distribution().distribute(campaign, req).getOrNull()!!.backRevealed shouldBe true
-        collections().layout(campaign, device.credential, card.id).getOrNull()!!.back.lines.filter { it.field == "backText" }.joinToString("") { it.text } shouldBe "Visible back"
+        collections().layout(campaign, device.credential, card.id).isLeft() shouldBe true
     }
     "CD3 an admitted hidden read completes before Reveal back and the next read receives revealed content" {
         val (_, device) = paired()
@@ -451,7 +447,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         sharing().activate(campaign,p.id,false)
         collections().collections(campaign,device.credential).isLeft() shouldBe true
         collections().artwork(campaign,device.credential,card.id).isLeft() shouldBe true
-        sharing().activate(campaign,p.id,true); sharing().revoke(campaign,device.identity.device)
+        sharing().activate(campaign,p.id,true); sharing().deleteDevice(campaign,device.identity.player,device.identity.device)
         collections().layout(campaign,device.credential,card.id).isLeft() shouldBe true
         collections().collections(campaign,device.credential).isLeft() shouldBe true
     }
@@ -479,10 +475,10 @@ class SharingDistributionIntegrationTest : StringSpec({
             val read=pool.submit<Boolean> { service.collections(campaign,device.credential).isRight() }
             entered.await(3,TimeUnit.SECONDS) shouldBe true
             val started=CountDownLatch(1)
-            val revoke=pool.submit<Boolean> { started.countDown(); sharing().revoke(campaign,device.identity.device).isRight() }
+            val deletion=pool.submit<Boolean> { started.countDown(); sharing().deleteDevice(campaign,device.identity.player,device.identity.device).isRight() }
             started.await(3,TimeUnit.SECONDS) shouldBe true
-            shouldThrow<TimeoutException> { revoke.get(100,TimeUnit.MILLISECONDS) }
-            release.countDown(); read.get(5,TimeUnit.SECONDS) shouldBe true; revoke.get(5,TimeUnit.SECONDS) shouldBe true
+            shouldThrow<TimeoutException> { deletion.get(100,TimeUnit.MILLISECONDS) }
+            release.countDown(); read.get(5,TimeUnit.SECONDS) shouldBe true; deletion.get(5,TimeUnit.SECONDS) shouldBe true
             service.collections(campaign,device.credential).isLeft() shouldBe true
         } finally { release.countDown(); pool.shutdownNow() }
     }
@@ -518,7 +514,7 @@ class SharingDistributionIntegrationTest : StringSpec({
             distribution().distribute(campaign,req).getOrNull() shouldBe card
         } finally { pool.shutdownNow() }
     }
-    "lifecycle enforces mode owner campaign and credential and restores previous inactive recipient" {
+    "lifecycle enforces mode owner campaign and credential and keeps removal terminal" {
         val (owner,device)=paired(); val (_,stranger)=paired()
         val lifecycle=context!!.getBean(CardLifecycleService::class.java)
         val req=request(owner.id); val inventory=distribution().distribute(campaign,req).getOrNull()!!
@@ -529,7 +525,6 @@ class SharingDistributionIntegrationTest : StringSpec({
         lifecycle.transfer(campaign,handout.id,TransferSharedCard(null)).isLeft() shouldBe true
         lifecycle.transfer(campaign,inventory.id,TransferSharedCard(UUID.randomUUID())).isLeft() shouldBe true
         lifecycle.removeByDm(other,inventory.id).isLeft() shouldBe true
-        lifecycle.restore(campaign,inventory.id).isLeft() shouldBe true
         lifecycle.remove(campaign,device.credential,inventory.id).getOrNull() shouldBe inventory.copy(statsRevealed = null)
         collections().artwork(campaign,device.credential,inventory.id).isLeft() shouldBe true
         collections().layout(campaign,device.credential,inventory.id).isLeft() shouldBe true
@@ -537,16 +532,15 @@ class SharingDistributionIntegrationTest : StringSpec({
         sources().source=null
         distribution().distribute(campaign,req).getOrNull() shouldBe inventory
         sharing().activate(campaign,owner.id,false)
-        lifecycle.restore(campaign,inventory.id).getOrNull() shouldBe inventory
         collections().collections(campaign,device.credential).isLeft() shouldBe true
-        distribution().collection(campaign,owner.id).getOrNull()!!.cards.last().id shouldBe inventory.id
-        lifecycle.transfer(campaign,inventory.id,TransferSharedCard(null)).getOrNull() shouldBe inventory
+        distribution().collection(campaign,owner.id).getOrNull()!!.cards.map { it.id } shouldBe listOf(handout.id)
+        lifecycle.transfer(campaign,inventory.id,TransferSharedCard(null)).isLeft() shouldBe true
         sharing().activate(campaign,owner.id,true)
         lifecycle.claim(campaign,device.credential,handout.id).isLeft() shouldBe true
         lifecycle.removeByDm(campaign,handout.id).isRight() shouldBe true
-        lifecycle.removed(campaign).getOrNull()!!.cards.single { it.card.id==handout.id }.state shouldBe "WITHDRAWN"
-        lifecycle.restore(campaign,handout.id).getOrNull() shouldBe handout
-        sharing().revoke(campaign,device.identity.device)
+        distribution().collection(campaign,owner.id).getOrNull()!!.cards shouldBe emptyList()
+        context!!.getBean(SharedCardStore::class.java).retained(campaign,handout.id)!!.state shouldBe "WITHDRAWN"
+        sharing().deleteDevice(campaign,device.identity.player,device.identity.device)
         lifecycle.claim(campaign,device.credential,inventory.id).isLeft() shouldBe true
         lifecycle.claim(other,stranger.credential,inventory.id).isLeft() shouldBe true
     }
@@ -582,13 +576,13 @@ class SharingDistributionIntegrationTest : StringSpec({
         try {
             val claim=pool.submit<Boolean> { app.claim(campaign,device.credential,card.id).isRight() }
             entered.await(3,TimeUnit.SECONDS) shouldBe true
-            val revoke=pool.submit<Boolean> { sharing().revoke(campaign,device.identity.device).isRight() }
-            shouldThrow<TimeoutException> { revoke.get(100,TimeUnit.MILLISECONDS) }
-            release.countDown(); claim.get(5,TimeUnit.SECONDS) shouldBe true; revoke.get(5,TimeUnit.SECONDS) shouldBe true
+            val deletion=pool.submit<Boolean> { sharing().deleteDevice(campaign,device.identity.player,device.identity.device).isRight() }
+            shouldThrow<TimeoutException> { deletion.get(100,TimeUnit.MILLISECONDS) }
+            release.countDown(); claim.get(5,TimeUnit.SECONDS) shouldBe true; deletion.get(5,TimeUnit.SECONDS) shouldBe true
             app.remove(campaign,device.credential,card.id).isLeft() shouldBe true
         } finally { release.countDown(); pool.shutdownNow() }
     }
-    "HTTP lifecycle commands require credential JSON and explicit gateway routes while recovery stays private" {
+    "HTTP lifecycle commands require credential JSON and explicit gateway routes and shared restoration routes are retired" {
         val (_,device)=paired(); val card=distribution().distribute(campaign,request()).getOrNull()!!
         val gateway=context!!.getBean(GatewayService::class.java); gateway.select(campaign); gateway.enable()
         val port=gateway.status().port!!; val dm=(context as WebServerApplicationContext).webServer!!.port
@@ -609,7 +603,8 @@ class SharingDistributionIntegrationTest : StringSpec({
         post(port,"$path/restore").statusCode() shouldBe 404
         post(port,"/api/campaigns/$campaign/sharing/cards/${card.id}/restore").statusCode() shouldBe 404
         client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$port/api/campaigns/$campaign/sharing/removed")).GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode() shouldBe 404
-        post(dm,"/api/campaigns/$campaign/sharing/cards/${card.id}/restore").statusCode() shouldBe 200
+        post(dm,"/api/campaigns/$campaign/sharing/cards/${card.id}/restore").statusCode() shouldBe 404
+        client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$dm/api/campaigns/$campaign/sharing/removed")).GET().build(),HttpResponse.BodyHandlers.ofString()).statusCode() shouldBe 404
         gateway.disable()
     }
     "removed lifecycle state history artwork and retry identity survive restart" {
@@ -618,12 +613,12 @@ class SharingDistributionIntegrationTest : StringSpec({
         lifecycle.claim(campaign,device.credential,card.id).isRight() shouldBe true
         lifecycle.remove(campaign,device.credential,card.id).isRight() shouldBe true
         context!!.close(); context=start(); sources().source=null
-        val app=context!!.getBean(CardLifecycleService::class.java)
-        app.removed(campaign).getOrNull()!!.cards.single { it.card.id==card.id }.recipient shouldBe player.id
+        val retained = context!!.getBean(SharedCardStore::class.java).retained(campaign,card.id)!!
+        retained.recipient shouldBe player.id
+        retained.state shouldBe "DISCARDED"
         distribution().distribute(campaign,req).getOrNull() shouldBe card
-        app.restore(campaign,card.id).getOrNull() shouldBe card
-        collections().artwork(campaign,device.credential,card.id).isRight() shouldBe true
-        jdbc().queryForList("SELECT kind FROM sharing.card_event WHERE card=? ORDER BY id",String::class.java,card.id) shouldBe listOf("DISTRIBUTED","CLAIMED","DISCARDED","RESTORED")
+        collections().artwork(campaign,device.credential,card.id).isLeft() shouldBe true
+        jdbc().queryForList("SELECT kind FROM sharing.card_event WHERE card=? ORDER BY id",String::class.java,card.id) shouldBe listOf("DISTRIBUTED","CLAIMED","DISCARDED")
     }
     "frozen content artwork and retry result survive restart with source unavailable" {
         val req=request(); val card=distribution().distribute(campaign,req).getOrNull()!!
@@ -655,7 +650,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         org.organizeGroup(campaign,device.credential,OrganizeCollection("MOVE",source=group.id,card=inventory.id)).isLeft() shouldBe true
         sharing().activate(campaign,player.id,true).isRight() shouldBe true
         org.organizeGroup(other,device.credential,OrganizeCollection("MOVE",card=inventory.id)).isLeft() shouldBe true
-        sharing().revoke(campaign,device.identity.device).isRight() shouldBe true
+        sharing().deleteDevice(campaign,device.identity.player,device.identity.device).isRight() shouldBe true
         org.organizeGroup(campaign,device.credential,OrganizeCollection("MOVE",source=group.id,card=inventory.id)).isLeft() shouldBe true
     }
     "Group movement serializes stale competing moves and is explicitly admitted over the player gateway" {
@@ -758,7 +753,7 @@ class SharingDistributionIntegrationTest : StringSpec({
             val moves=listOf(a,b).map { pile -> pool.submit<Boolean> { start.await(); org.organize(campaign,device.credential,OrganizeCollection("MOVE",card=card.id,pile=pile.id)).isRight() } }
             start.countDown(); moves.count { it.get(5,TimeUnit.SECONDS) } shouldBe 1
         } finally { pool.shutdownNow() }
-        sharing().revoke(campaign,device.identity.device).isRight() shouldBe true
+        sharing().deleteDevice(campaign,device.identity.player,device.identity.device).isRight() shouldBe true
         org.organize(campaign,device.credential,OrganizeCollection("CREATE",name="Denied")).isLeft() shouldBe true
     }
 
@@ -777,7 +772,7 @@ class SharingDistributionIntegrationTest : StringSpec({
         collections().collections(campaign,device.credential).getOrNull()!!.mine.piles.last().cover shouldBe a.id
         life.removeByDm(campaign,a.id).isRight() shouldBe true
         collections().collections(campaign,device.credential).getOrNull()!!.mine.piles.last().cover shouldBe null
-        life.restore(campaign,a.id).getOrNull()!!.pile shouldBe null
+        collections().collections(campaign,device.credential).getOrNull()!!.mine.cards.none { it.id == a.id } shouldBe true
         val before=collections().collections(campaign,device.credential).getOrNull()!!
         context!!.close(); context=start()
         collections().collections(campaign,device.credential).getOrNull()!! shouldBe before

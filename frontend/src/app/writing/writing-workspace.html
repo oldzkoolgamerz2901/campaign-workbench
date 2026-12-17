@@ -16,12 +16,12 @@
       headerActions
       matButton
       aria-label="More writing actions"
-      [matMenuTriggerFor]="writingActions"
+      workbenchActionMenu [matMenuTriggerFor]="writingActions"
     >
       ⋯
     </button>
   </workbench-header>
-  <mat-menu #writingActions="matMenu">
+  <mat-menu #writingActions="matMenu" [hasBackdrop]="false">
     <button mat-menu-item (click)="management.set(!management())">Manage campaign</button>
     <button mat-menu-item (click)="router.navigate(['/writing/recovery'])">Writing recovery</button>
     <button mat-menu-item (click)="reviewExport()" [disabled]="!state.current()">

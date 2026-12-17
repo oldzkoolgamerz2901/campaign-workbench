@@ -7,7 +7,9 @@ import tools.jackson.databind.ObjectMapper
 import workbench.writing.domain.Draft
 import workbench.writing.domain.DraftOrigin
 import workbench.writing.domain.RecoveryOrigin
+import workbench.writing.application.DraftShareFields
 import workbench.writing.application.DraftStore
+import workbench.writing.api.DraftStats
 import java.util.UUID
 
 @Entity
@@ -18,6 +20,19 @@ class DraftEntity(
 )
 interface DraftTitle { val card: UUID; val title: String }
 interface DraftRole { val card: UUID; val title: String; val type: String }
+interface DraftShareProjection {
+    val id: UUID
+    val card: UUID
+    val title: String
+    val type: String
+    val summary: String
+    val tags: String
+    val backText: String
+    val quote: String
+    val stats: String?
+    val imageHash: String?
+    val detailsImageHash: String?
+}
 interface DraftRepository : JpaRepository<DraftEntity, UUID> {
     @org.springframework.data.jpa.repository.Query(
         "select md5(coalesce(string_agg(concat(id, ':', revision), ',' order by id), '')) from writing.draft where campaign = :campaign",
@@ -25,6 +40,7 @@ interface DraftRepository : JpaRepository<DraftEntity, UUID> {
     fun contentStamp(campaign: UUID): String
     fun findTitlesByCampaign(campaign: UUID): List<DraftTitle>
     fun findRolesByCampaign(campaign: UUID): List<DraftRole>
+    fun findByCampaignAndCardIn(campaign: UUID, cards: Set<UUID>): List<DraftShareProjection>
     fun findAllByCampaign(campaign: UUID): List<DraftEntity>
     fun findByCampaignAndId(campaign: UUID, id: UUID): DraftEntity?
 }
@@ -34,6 +50,11 @@ class JpaDraftStore(private val repository: DraftRepository, private val mapper:
     override fun titles(campaign: UUID) = repository.findTitlesByCampaign(campaign).associate { it.card to it.title }
     override fun roles(campaign: UUID) = repository.findRolesByCampaign(campaign).associate { it.card to workbench.writing.api.SessionRole(it.title, it.type) }
     override fun contentStamp(campaign: UUID) = repository.contentStamp(campaign)
+    override fun shareFields(campaign: UUID, cards: Set<UUID>) =
+        repository.findByCampaignAndCardIn(campaign, cards).map {
+            DraftShareFields(it.card, it.id, it.title, it.type, it.summary, mapper.readValue(it.tags, Array<String>::class.java).toList(),
+                it.backText, it.quote, it.stats?.let { json -> mapper.readValue(json, DraftStats::class.java) }, it.imageHash, it.detailsImageHash)
+        }
     override fun list(campaign: UUID) = repository.findAllByCampaign(campaign).map(::model).sortedWith(compareBy({ it.title.lowercase() }, { it.id }))
     override fun get(campaign: UUID, id: UUID) = repository.findByCampaignAndId(campaign, id)?.let(::model)
     override fun delete(campaign: UUID, id: UUID) { repository.findByCampaignAndId(campaign, id)?.let { repository.delete(it); repository.flush() } }

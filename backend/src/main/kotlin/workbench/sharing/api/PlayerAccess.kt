@@ -9,8 +9,7 @@ data class CampaignPlayerData(@field:Schema(requiredMode = Schema.RequiredMode.R
 data class CampaignPlayers(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val players: List<CampaignPlayerData>)
 data class AddCampaignPlayer(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val displayName: String)
 data class SetCampaignPlayerActive(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val active: Boolean)
-data class DeviceData(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val player: UUID, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val createdAt: String, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val lastSeenAt: String,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true) val revokedAt: String?)
+data class DeviceData(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val player: UUID, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val createdAt: String, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val lastSeenAt: String)
 data class PlayerDevices(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val devices: List<DeviceData>)
 data class RenameCampaignPlayer(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val displayName: String)
 data class PairingStatus(@field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val id: UUID, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val state: String, @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val expiresAt: String)
