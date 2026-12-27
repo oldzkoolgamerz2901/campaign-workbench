@@ -108,8 +108,14 @@ class WritingIntegrationTest : StringSpec({
             val listing = request("$path/enemies")
             listing.contains("\"stats\"") shouldBe false
             val choices = mapper.readValue(listing, EnemyList::class.java).enemies
-            choices.size shouldBe 181
+            choices.size shouldBe 186
             choices shouldBe catalogue.map { EnemySummary(it.id, it.name) }
+            catalogue.filter { it.name.startsWith("Merfolk ") || it.name.startsWith("Sahuagin ") }.also { aquatic ->
+                aquatic.size shouldBe 5
+                aquatic.forEach { entry ->
+                    mapper.readValue(request("$path/enemies/${entry.id}"), DraftStats::class.java) shouldBe entry.stats
+                }
+            }
             val enemy = catalogue.single { it.name == "Ancient Red Dragon" }
             val lookup = "$path/enemies/${enemy.id}"
             mapper.readValue(request(lookup), DraftStats::class.java) shouldBe enemy.stats

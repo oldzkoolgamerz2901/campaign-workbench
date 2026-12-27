@@ -31,7 +31,18 @@ test('EN-01 to EN-07 NPC creation, stats replacement, Details, preparation and r
     }
     await page.locator('.new-draft > summary').click();
     await create.click();
-    await expect(choices.locator('option')).toHaveCount(181);
+    await expect(choices.locator('option')).toHaveCount(186);
+    await search.fill('mErFoLk');
+    await expect(choices.locator('option')).toHaveText([
+      'Merfolk Skirmisher',
+      'Merfolk Wavebender',
+    ]);
+    await search.fill('sAhUaGiN');
+    await expect(choices.locator('option')).toHaveText([
+      'Sahuagin Baron',
+      'Sahuagin Priest',
+      'Sahuagin Warrior',
+    ]);
     await search.fill('gObLiN ');
     await expect(choices.locator('option')).toHaveText([
       'Goblin Boss',

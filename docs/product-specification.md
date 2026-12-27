@@ -225,7 +225,7 @@ These requirements supersede the earlier rule that revealing a back also reveals
 
 ### Enemy selection and NPC drafts
 
-- Write offers one read-only enemy library across campaigns, sourced from `../Enemies`. List each of the 181 stat blocks individually by name in alphabetical order. Support case-insensitive partial name search. Show names only, with direct selection and no inspection step or advanced filters.
+- Write offers one read-only enemy library across campaigns, sourced from `../Enemies`. List each of the 186 stat blocks individually by name in alphabetical order. Support case-insensitive partial name search. Show names only, with direct selection and no inspection step or advanced filters.
 - **New NPC from enemy library** appears alongside card creation. Selection creates an editable NPC draft in the active campaign with the enemy name as title and its complete stats. Quote, back text, artwork, Details image, document body and tags start empty.
 - **Load from enemy library** appears in optional Stats on existing NPC cards. Change only stats, preserving even an empty title. Require explicit confirmation before replacing existing stats in full. Cancellation leaves the draft unchanged. Report failed imports without partial changes. Preserve ordinary save, conflict and unsaved-work protections.
 - Each import is an independent editable copy. Library changes never alter existing cards. Import creature subtitle, AC, HP, initiative, speed, CR, six scores with modifiers and saves, skills, senses, immunities, resistances, vulnerabilities, gear, languages, traits, actions, bonus actions, reactions, legendary actions and spellcasting where present. Preserve dice expressions, conditional effects, recharge rules and spell limits without calculation.
@@ -241,7 +241,7 @@ These requirements supersede the earlier rule that revealing a back also reveals
 
 | ID | Observable result |
 |---|---|
-| EN-01 | All 181 enemies are individually selectable and convert to valid card stats. |
+| EN-01 | All 186 enemies are individually selectable and convert to valid card stats. |
 | EN-02 | Partial name search matches regardless of case. |
 | EN-03 | A new NPC has the selected name, NPC type, complete stats and specified empty fields. |
 | EN-04 | Loading stats preserves every other existing NPC field. |

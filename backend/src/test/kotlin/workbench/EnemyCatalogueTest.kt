@@ -16,11 +16,11 @@ class EnemyCatalogueTest : StringSpec({
 
     "EN-01 packaged definitions cover every source grid, section and named entry" {
         val files = PathMatchingResourcePatternResolver().getResources("classpath*:enemies/**/*.md")
-        files.size shouldBe 52
+        files.size shouldBe 54
         val definitions = catalogue.entries.getOrThrow()
-        definitions.size shouldBe 181
-        definitions.map { it.id }.distinct().size shouldBe 181
-        enemies.size shouldBe 181
+        definitions.size shouldBe 186
+        definitions.map { it.id }.distinct().size shouldBe 186
+        enemies.size shouldBe 186
         val names = mutableSetOf<String>()
         files.forEach { file ->
             val source = file.inputStream.bufferedReader().use { it.readText() }
@@ -81,6 +81,45 @@ class EnemyCatalogueTest : StringSpec({
         enemies.getValue("Giant Ape").hp shouldBe "168 (16d12 + 64)"
         enemies.getValue("Specter").immunities shouldContain "Prone, Restrained, Unconscious"
         enemies.getValue("Beholder Zombie").sections.toString() shouldContain "4. Disintegration Ray."
+    }
+
+    "EN-01 and EN-07 aquatic PDF entries retain source values and conditional mechanics" {
+        val core = mapOf(
+            "Merfolk Skirmisher" to listOf("11", "11 (2d8 + 2)", "+1 (11)", "10 ft., Swim 40 ft.", "1/8 (XP 25; PB +2)"),
+            "Merfolk Wavebender" to listOf("14", "97 (15d8 + 30)", "+4 (14)", "10 ft., Swim 40 ft.", "6 (XP 2,300; PB +3)"),
+            "Sahuagin Warrior" to listOf("12", "22 (4d8 + 4)", "+0 (10)", "30 ft., Swim 40 ft.", "1/2 (XP 100; PB +2)"),
+            "Sahuagin Priest" to listOf("12", "38 (7d8 + 7)", "+0 (10)", "30 ft., Swim 40 ft.", "2 (XP 450; PB +2)"),
+            "Sahuagin Baron" to listOf("16", "76 (9d10 + 27)", "+5 (15)", "30 ft., Swim 50 ft.", "5 (XP 1,800; PB +3)")
+        )
+        core.forEach { (name, values) ->
+            val stats = enemies.getValue(name)
+            listOf(stats.ac, stats.hp, stats.initiative, stats.speed, stats.cr) shouldBe values
+        }
+        enemies.getValue("Merfolk Skirmisher").sections.toString() shouldContain
+            "Hit or Miss: The spear magically returns"
+        enemies.getValue("Merfolk Wavebender").also {
+            it.abilities.getValue("DEX") shouldBe DraftAbility("18", "+4", "+7")
+            it.sections.toString() shouldContain "1/Day Each: Control Water, Create or Destroy Water"
+            it.sections.last().entries.single().text shouldContain "pushed up to 30 feet"
+        }
+        listOf("Sahuagin Warrior", "Sahuagin Priest", "Sahuagin Baron").forEach { name ->
+            enemies.getValue(name).also {
+                it.resistances shouldBe "Acid, Cold"
+                it.sections.first().entries[1].text shouldContain "once every 4 hours"
+            }
+        }
+        enemies.getValue("Sahuagin Priest").also {
+            it.sections.toString() shouldContain "2/Day Each: Hold Person, Tongues"
+            it.sections.last().entries.single().name shouldBe "Fiendish Aid (2/Day)"
+        }
+        enemies.getValue("Sahuagin Baron").also {
+            it.abilities.getValue("CON") shouldBe DraftAbility("16", "+3", "+6")
+            it.sections.last().entries.single().text.also { blood ->
+                blood shouldContain "10 (3d6) Acid damage"
+                blood shouldContain "until it finishes a Short or Long Rest"
+                blood shouldContain "regardless of interposing obstacles"
+            }
+        }
     }
 
     "EN-12 invalid blocks identify the source and creature and never publish a partial catalogue" {

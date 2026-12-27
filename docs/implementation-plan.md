@@ -2,6 +2,14 @@
 
 For approved behavior, start at the [product specification](product-specification.md). This page records accepted architecture, current scope and developer checks. Formal results are in [verification](verification.md). Execution approval is scoped to the current conversation.
 
+## Aquatic enemy catalogue addition — 2026-12-23
+
+Scope: add Merfolk Skirmisher and Wavebender (printed p. 209), and Sahuagin Warrior, Priest and Baron (printed pp. 264–265) from the supplied Monster Manual PDF. Preserve complete mechanics using the existing family-folder Markdown format, deterministic identifiers and build-time packaging. Catalogue grows from 181 entries in 52 files to 186 in 54 files. No parser, API, schema or dependency changes are needed.
+
+Update the enemy index, current EN-01 count requirements and backend/browser count assertions. Developer checks cover all packaged definitions, PDF-specific aquatic mechanics and DM API lookup/import; focused Chromium coverage checks both new families through the existing picker. Review transcriptions against rendered source pages. Formal evidence is recorded separately in verification.md.
+
+Developer checks passed: all seven tests in EnemyCatalogueTest and WritingIntegrationTest, backend bootJar, both focused enemy-library Chromium journeys, source inventory (186 unique blocks in 54 files) and whitespace checks. The first API attempt could not start because Docker was stopped; after starting Docker Desktop the unchanged suites passed. Visual PDF comparison covered all five stat blocks, including saves, spell limits, reactions and conditional text. Checks used the installed JBR 25.0.5.1 and Node 26.12.0; the documented JBR baseline remains 25.0.3. No runtime configuration was changed.
+
 ## Current delivery
 
 The approved card lifecycle roadmap is below. C1–C8 have delivery records. C9 passed formal verification and the owner accepted it. C10 passed formal verification and the owner accepted it. C11 passed formal verification and the owner accepted it. Review the [known Writing baseline](verification.md#known-limits-and-open-acceptance) when selecting affected verification.

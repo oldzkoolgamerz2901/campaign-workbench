@@ -21,11 +21,13 @@ the entry and, in `scans/`, the source scan(s) from the *Monster Manual* (2024).
 | [knights](knights/knights.md) | Knight, Questing Knight | 3–12 | 184 |
 | [mages](mages/mages.md) | Mage Apprentice, Mage, Archmage | 2–12 | — ‡ |
 | [mercenaries](mercenaries/mercenaries.md) § | Deckhand, Footsoldier, Scout, Captain, Champion, Mage, Commander | 1/2–10 | — |
+| [merfolk](merfolk/merfolk.md) | Merfolk Skirmisher, Merfolk Wavebender | 1/8–6 | 209 |
 | [ogres](ogres/ogres.md) | Ogre, Ogrillon Ogre | 1–2 | 231 |
 | [pirates](pirates/pirates.md) | Pirate, Pirate Captain, Pirate Admiral | 1–12 | 241–242 |
 | [pixies](pixies/pixies.md) | Pixie, Pixie Wonderbringer | 1/4–5 | 244 |
 | [priests](priests/priests.md) | Priest Acolyte, Priest, Archpriest | 1/4–12 | 247–248 |
 | [red_dragons](red_dragons/red_dragons.md) | Wyrmling, Young, Adult, Ancient | 4–24 | 254–257 |
+| [sahuagin](sahuagin/sahuagin.md) | Sahuagin Warrior, Sahuagin Priest, Sahuagin Baron | 1/2–5 | 264–265 |
 | [satyrs](satyrs/satyrs.md) | Satyr, Satyr Revelmaster | 1/2–6 | 268–269 |
 | [scouts](scouts/scouts.md) | Scout, Scout Captain | 1/2–3 | 270 |
 | [shadow](shadow/shadow.md) | Shadow | 1/2 | 272 |
@@ -68,6 +70,10 @@ library. See the report, *Seventh batch*.
 were photographed without the page number in frame. Mechanics are complete; see the report,
 *Second*, *Fourth* and *Fifth batch*.
 
+**PDF additions.** Merfolk and Sahuagin were transcribed directly from `Monster Manual (2024).pdf`,
+with printed/PDF page references in each file and visual checks against the rendered pages.
+No separate photographs or scans are stored for these entries.
+
 **[scan_transcription_report.md](../../Rules&Instructions/research/scan_transcription_report.md)** — records every place the scans
 were unreadable and how each was resolved. Read it before trusting a number that looks odd.
 
@@ -93,8 +99,11 @@ were unreadable and how each was resolved. Read it before trusting a number that
   mindless; the wight and wraith think, and command them (zombies and specters). Each has a
   counter the party can plan around: Radiant and light for shadows, Bludgeoning for skeletons,
   Radiant and Critical Hits for zombies, sunlight for the specter, wight and wraith.
-- **Fiends** — shadow demon. Not Undead, but it plays like a thinking shadow: incorporeal, weak to
-  Radiant and to any Bright Light, and a schemer that works through others.
+- **Aquatic folk** — merfolk skirmishers and wavebenders, sahuagin warriors, priests and barons.
+  Merfolk are Elementals; sahuagin are Fiends.
+- **Fiends** — shadow demon and sahuagin. The shadow demon is incorporeal, weak to Radiant and
+  to any Bright Light, and a schemer that works through others. Sahuagin raid coastal and
+  underwater settlements, aided by shark telepathy.
 - **Animals** — the whole appendix in [animals/](animals): the party's mounts and pack animals,
   guard dogs like Ruffles, the wild pack that hunts by night, and the beasts of forest, swamp and
   sea around the island.
