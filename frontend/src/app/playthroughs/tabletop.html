@@ -21,9 +21,9 @@
     <section class="pile-area" aria-label="Piles">
       <div class="pile-tools"><header><h3>Piles</h3><button class="new-pile" [disabled]="locked()" (click)="startCreate()">New pile</button></header>
       @if (creating()) {
-        <form (ngSubmit)="createPile()"><label>Pile name <input class="new-name" name="newName" maxlength="200" [ngModel]="newName()" (ngModelChange)="newName.set($event)" /></label>
+        <form (ngSubmit)="createPile()"><label>Pile name <input class="new-name" name="newName" maxlength="200" [disabled]="locked()" [ngModel]="newName()" (ngModelChange)="newName.set($event)" /></label>
           <button [disabled]="locked() || !newName().trim()">Create pile</button>
-          <button type="button" (click)="creating.set(false)">Cancel</button></form>
+          <button type="button" [disabled]="locked()" (click)="cancelCreate()">Cancel</button></form>
       }
       </div>
       <div class="pile-strip" cdkScrollable>

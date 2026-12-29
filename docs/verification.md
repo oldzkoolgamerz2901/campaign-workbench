@@ -2,6 +2,29 @@
 
 Use this page for scoped formal assessments and remaining limits. Developer checks are recorded in the [implementation plan](implementation-plan.md). The [decision record](history/README.md) links to full prior results, including failed candidates and corrective re-verification.
 
+## PLAY-P1 focus and retry corrections — formal re-verification — 2026-12-29
+
+**PASS for the authorized corrections.** All 28 Chromium journeys in the tabletop, PlayNotes, notes views and cross-session history suites passed in one run on the corrected worktree based on `6f966e2`. Both drawer journeys completed through their normal controls. The layout matrix passed for zero, one, three and five piles at 1280×800, 1440×900 and 390×844.
+
+- Keyboard Cancel and keyboard deletion each returned focus to **New pile**. With four existing piles, a simulated 503 on creation preserved the entered name. Confirming retry created exactly one fifth pile, closed the form, scrolled the whole new pile into view and focused its rename button. The regression checked the saved pile list through the API. A separate repeat of the original diagnostic confirmed focus and visibility after a 600 ms settling period.
+- Logs and twelve layout screenshots are available locally under `/tmp/play-p1-correction.u9ZINU`. The separate artwork journey remains unverified end to end. Backend, archive and restart evidence for the original increment is recorded below. Owner acceptance remains open.
+
+## PLAY-P1 dynamic Play workspace — formal assessment — 2026-12-29
+
+**FAIL for acceptance at `6f966e2`.** Dynamic piles, drawer draft retention, archive compatibility and restart persistence passed their scoped checks. Two reproducible interaction defects remain against PLAY-10 and the accepted pile presentation.
+
+| Finding | Reproduction and observed result |
+| --- | --- |
+| Keyboard focus recovery | Open **New pile** by keyboard and activate **Cancel**, or use a pile's actions menu to delete an empty pile by keyboard. Both actions remove the focused control and leave focus on the document body. Focus should return to **New pile** or another appropriate tabletop control. |
+| Successful retry of pile creation | With four piles at 1280×800, fail the next creation request before it reaches the server, then confirm **Review / retry table action**. The fifth pile is saved exactly once. The create form stays open, focus lands on the document body and the new pile remains outside the visible part of the strip. A successful retry should complete the same interaction as a first-attempt success. |
+
+Both observations reproduced in a fresh session fixture on a second run with 600 ms allowed for rendering and menu focus restoration after each action.
+
+- **Persistence and archives.** All 210 backend tests passed, including the V37→V38 PostgreSQL migration, unique placement and cover repair, revision conflicts, atomic Scene changes and import rollback. An additional HTTP round trip restored five reordered piles, including empty piles and non-first covers, with pile IDs preserved and prepared item IDs remapped. A populated legacy two-pile import returned both ordered member lists to the front of Session Cards and preserved Active Scene, Used, prepared content, preparation notes and associated PlayNote history. Seven malformed or unsupported manifests were rejected with no change to the session list. After restarting both the isolated PostgreSQL service and backend JVM, the session, workspace and PlayNote responses for the original and both imported sessions matched all nine pre-restart snapshots.
+- **Frontend and layout.** The client was regenerated from live OpenAPI. All 168 frontend unit tests passed and the DM production build succeeded with size-budget and CommonJS warnings. Chromium passed the zero, one, three and five pile matrix at 1280×800, 1440×900 and 390×844, including horizontal access, desktop/narrow Scene placement and page-width bounds. Other passing journeys covered moving to the fifth pile, cancellation and confirmation of populated deletion, empty deletion, cover cycling, card expansion, pointer/touch and keyboard placement, Scene keep/customize, drawer close/reopen with an unfinished note, document activation, guarded navigation and retry.
+- **Browser failures.** The committed scoped Chromium run had 34 passes and three failures. The history journey tried to enter History after reload with the drawer closed. The gesture journey tried to click Used cards beneath an open document drawer. Temporary copies passed end to end after explicitly opening or closing the drawer at those steps. The artwork journey timed out in Write waiting for an **Open full document** control that the preview disables. Further diagnostic runs encountered its 320 px preview expectation at an actual 300 px and then a Prepare thumbnail lookup. The full artwork journey remains unverified. The separate unchanged reader journey passed.
+- **Evidence and limits.** Browser logs, error snapshots, twelve layout screenshots and API probe evidence are local under `/tmp/play-p1-formal.WXpn0T`. The backend run log is `/tmp/play-p1-formal-backend.log`. Checks used JBR 25.0.5.1 and Node 26.12.0. Browser coverage was scoped to Chromium, including emulated touch. Product code and committed tests were unchanged during assessment.
+
 ## Aquatic enemy catalogue addition — formal assessment — 2026-12-23
 
 **PASS within the five-entry scope; owner acceptance remains open.** The catalogue includes Merfolk Skirmisher and Wavebender, plus Sahuagin Warrior, Priest and Baron, bringing the inventory to 186 unique blocks in 54 files. Printed p. 209 and pp. 264–265 of the supplied Monster Manual PDF were inspected as rendered pages; all five ability grids, core values, spell frequencies, traits, actions, bonus actions and reactions were compared with the transcription. No lore, artwork or campaign content was added.

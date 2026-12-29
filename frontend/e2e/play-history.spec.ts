@@ -157,6 +157,7 @@ test('cross-session history paginates pins and context without changing drafts, 
       ).ok(),
     ).toBe(true);
     await page.reload();
+    await page.getByRole('button', { name: 'Show Notes / Document panel' }).click();
     await panel
       .getByRole('navigation', { name: 'Notes views' })
       .getByRole('button', { name: 'History', exact: true })

@@ -17,6 +17,12 @@ For approved behavior, start at the [product specification](product-specificatio
 
 Implement PLAY-01–10 in Playthroughs, the workspace JSON migration, Session Archives and the Angular Play state, tabletop and mounted drawer. Regenerate the client from live OpenAPI. Preserve Prepare, Sharing, note storage and unique placement. Verify legacy data retention, strict import and remapping, revision conflicts, session isolation, pile and Scene commands, draft recovery and card interactions. Check zero, one, three and five piles at 1280×800, 1440×900 and narrow widths. Record formal evidence separately.
 
+### PLAY-P1 focus and retry corrections — implementation and developer checks
+
+The approved correction covers focus after cancelling creation or deleting a pile, successful create retry, and the history and tabletop gesture journeys affected by the drawer. Play workspace state reports acknowledged pile creation and deletion to the mounted tabletop. The tabletop restores focus after rendering and uses the returned pile ID to reveal and focus the created pile. The history journey opens the drawer after reload, and the gesture journey closes it before operating the covered Used cards button.
+
+The new keyboard regression failed on the original candidate after Cancel. With the correction, all four focused Chromium journeys passed, including the five-pile layout matrix. All 168 frontend unit tests passed and the DM production build succeeded with size-budget and CommonJS warnings. Formal results are recorded in [verification](verification.md).
+
 ## Aquatic enemy catalogue addition — 2026-12-23
 
 Scope: add Merfolk Skirmisher and Wavebender (printed p. 209), and Sahuagin Warrior, Priest and Baron (printed pp. 264–265) from the supplied Monster Manual PDF. Preserve complete mechanics using the existing family-folder Markdown format, deterministic identifiers and build-time packaging. Catalogue grows from 181 entries in 52 files to 186 in 54 files. No parser, API, schema or dependency changes are needed.

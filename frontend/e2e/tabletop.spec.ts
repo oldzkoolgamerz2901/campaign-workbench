@@ -533,6 +533,8 @@ test('surface gestures distinguish clicks and controls and use explicit moves be
     await saved(page);
     await action(page, 'Relic', 'Mark used');
     await saved(page);
+    await page.getByRole('navigation', { name: 'Play supporting panel' })
+      .getByRole('button', { name: 'Close', exact: true }).click();
     await table.getByRole('button', { name: 'Used cards (2)', exact: true }).click();
     await table.getByRole('button', { name: 'Card actions: Relic', exact: true }).press('Enter');
     await expect(page.getByRole('menuitem', { name: 'Change position…', exact: true })).toHaveCount(0);
@@ -1465,6 +1467,51 @@ test('PUX-2 side arrows leave fitting card-back text unobscured at laptop and na
       });
       expect(overlaps).toEqual([]);
     }
+  } finally {
+    await rm(f.root, { recursive: true, force: true });
+  }
+});
+
+test('pile controls restore keyboard focus and complete a retried creation', async ({ page, request }) => {
+  const f = await fixture(request, false, undefined, 0, 5);
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(f.url);
+    const newPile = page.getByRole('button', { name: 'New pile', exact: true });
+    const name = page.getByLabel('Pile name', { exact: true });
+    const piles = page.locator('.runtime-pile');
+    await newPile.press('Enter');
+    await expect(name).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter');
+    await expect(newPile).toBeFocused();
+
+    await page.getByRole('button', { name: 'Actions for pile Pile 1', exact: true }).press('Enter');
+    await page.getByRole('menuitem', { name: 'Delete pile' }).press('Enter');
+    await expect(piles).toHaveCount(4);
+    await expect(newPile).toBeFocused();
+
+    await newPile.press('Enter');
+    await name.fill('Reserve');
+    await page.route('**/workspace/create-pile', route => route.fulfill({ status: 503 }), { times: 1 });
+    await page.getByRole('button', { name: 'Create pile', exact: true }).press('Enter');
+    const retry = page.getByRole('button', { name: 'Review / retry table action' });
+    await expect(retry).toBeVisible();
+    await expect(piles).toHaveCount(4);
+    await expect(name).toHaveValue('Reserve');
+    page.once('dialog', dialog => dialog.accept());
+    await retry.press('Enter');
+
+    await expect(piles).toHaveCount(5);
+    await expect(name).toHaveCount(0);
+    const created = page.getByRole('region', { name: 'Runtime Reserve', exact: true });
+    await expect(created.getByRole('button', { name: 'Rename pile: Reserve' })).toBeFocused();
+    const strip = (await page.locator('.pile-strip').boundingBox())!;
+    const pile = (await created.boundingBox())!;
+    expect(pile.x).toBeGreaterThanOrEqual(strip.x - 1);
+    expect(pile.x + pile.width).toBeLessThanOrEqual(strip.x + strip.width + 1);
+    const savedWorkspace = await (await request.get(`${f.endpoint}/workspace`)).json();
+    expect(savedWorkspace.piles.map((entry: { name: string }) => entry.name))
+      .toEqual(['Pile 2', 'Pile 3', 'Pile 4', 'Pile 5', 'Reserve']);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }

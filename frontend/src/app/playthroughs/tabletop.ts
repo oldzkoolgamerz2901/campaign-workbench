@@ -12,6 +12,7 @@ import {
   HostListener,
   Injector,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { NgTemplateOutlet } from '@angular/common';
 import { DragDropModule, CdkDragDrop, CDK_DRAG_CONFIG } from '@angular/cdk/drag-drop';
@@ -73,25 +74,27 @@ export class Tabletop {
     this.creating.set(true);
     afterNextRender(() => this.table.nativeElement.querySelector<HTMLInputElement>('.new-name')?.focus(), {injector: this.injector});
   }
-  async createPile() {
-    if (!this.newName().trim() || !(await this.state.create(this.newName().trim()))) return;
+  createPile() {
+    const name = this.newName().trim();
+    if (name && !this.locked()) void this.state.create(name);
+  }
+  cancelCreate() {
     this.creating.set(false);
-    const id = this.piles().at(-1)?.id;
+    this.focusNewPileButton();
+  }
+  private focusNewPileButton() {
     afterNextRender(() => {
-      const node = this.table.nativeElement.querySelector<HTMLElement>(`[data-pile-id="${id}"]`);
-      node?.scrollIntoView({block: 'nearest', inline: 'nearest'});
-      node?.querySelector<HTMLElement>('button')?.focus({preventScroll: true});
-    }, {injector: this.injector});
+      this.table.nativeElement.querySelector<HTMLButtonElement>('.new-pile')?.focus();
+    }, { injector: this.injector });
   }
   orderPile(index: number, delta: number) {
     const ids = this.piles().map(pile => pile.id);
     [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
     void this.state.order(ids);
   }
-  async deletePile(pile: PileData) {
+  deletePile(pile: PileData) {
     if (pile.items.length && !window.confirm(`Delete ${pile.name} and return its ${pile.items.length} cards to Session Cards?`)) return;
-    if (await this.state.delete(pile.id, !!pile.items.length))
-      this.table.nativeElement.querySelector<HTMLElement>('.new-pile')?.focus();
+    void this.state.delete(pile.id, !!pile.items.length);
   }
   readonly locked = computed(
     () =>
@@ -136,6 +139,18 @@ export class Tabletop {
   });
   private readonly sessionShelf = viewChild<ElementRef<HTMLElement>>('sessionShelf');
   constructor() {
+    this.state.pileChanges.pipe(takeUntilDestroyed()).subscribe(change => {
+      if (change.kind === 'deleted') {
+        this.focusNewPileButton();
+        return;
+      }
+      this.creating.set(false);
+      afterNextRender(() => {
+        const pile = this.table.nativeElement.querySelector<HTMLElement>(`[data-pile-id="${change.id}"]`);
+        pile?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        pile?.querySelector<HTMLButtonElement>('.rename-pile')?.focus({ preventScroll: true });
+      }, { injector: this.injector });
+    });
     afterRenderEffect(() => {
       const id = this.expandedId();
       if (id && !this.locationItems(this.openedPile()).includes(id)) this.expandedDialog()?.nativeElement.close();

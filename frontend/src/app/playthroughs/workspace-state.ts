@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, Observable, Subject } from 'rxjs';
 import {
   PlaythroughControllerService,
   WorkspaceData,
@@ -41,6 +41,8 @@ export class PlayWorkspaceState {
   readonly overviewLoading = signal(false);
   readonly commandBusy = signal(false);
   readonly retainedAction = signal('');
+  private readonly pileEdits = new Subject<{ kind: 'created' | 'deleted'; id: string }>();
+  readonly pileChanges = this.pileEdits.asObservable();
   private campaign = '';
   private session = '';
   private epoch = 0;
@@ -195,6 +197,12 @@ export class PlayWorkspaceState {
           if (epoch !== this.epoch) return false;
           this.current.set(saved);
           this.queue.shift();
+          if (pending.command.kind === 'create') {
+            // The create command appends the new pile to the saved order.
+            this.pileEdits.next({ kind: 'created', id: saved.piles[saved.piles.length - 1].id });
+          } else if (pending.command.kind === 'delete') {
+            this.pileEdits.next({ kind: 'deleted', id: pending.command.body.pile });
+          }
           this.notice.set('Table updated.');
         } catch (error) {
           if (epoch === this.epoch) {
