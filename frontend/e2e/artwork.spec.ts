@@ -224,10 +224,11 @@ test('local artwork saves, refreshes in Play and survives portable session and W
     expect(frozen.items[0].image ?? null).toBeNull();
     const endpoint = `/api/campaigns/${campaign.id}/sessions/${session.id}/workspace`;
     const workspace = await (await request.get(endpoint)).json();
+  const withPile = await (await request.post(endpoint + "/create-pile", {data: {revision: workspace.revision, name: "Pile 1"}})).json();
     expect(
       (
         await request.post(`${endpoint}/move`, {
-          data: { revision: workspace.revision, item: frozen.items[0].id, destination: 'PILE_1' },
+          data: { revision: withPile.revision, item: frozen.items[0].id, destination: {kind: 'PILE', pile: withPile.piles[0].id} },
         })
       ).ok(),
     ).toBeTruthy();
@@ -244,6 +245,7 @@ test('local artwork saves, refreshes in Play and survives portable session and W
       .click();
     await page.getByRole('menuitem', { name: 'Mark used', exact: true }).click();
     await workspaceSaved;
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const playNotes = page.locator('play-notes');
     await playNotes.getByLabel('PlayNote Markdown', { exact: true }).fill('P8 illustrated outcome');
     await playNotes
@@ -307,7 +309,7 @@ test('local artwork saves, refreshes in Play and survives portable session and W
     ).json();
     expect(restoredWorkspace.sessionCards).toEqual([]);
     expect(restoredWorkspace.used).toEqual([restored.items[0].id]);
-    expect(restoredWorkspace.pile1.items).toEqual([]);
+    expect(restoredWorkspace.piles[0].items).toEqual([]);
     expect(restoredWorkspace.activeSceneItemId).toBeNull();
     expect(restored.items[0].id).not.toBe(frozen.items[0].id);
   } finally {

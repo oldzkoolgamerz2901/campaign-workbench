@@ -116,6 +116,7 @@ test('PUX-3 subviews preserve drafts, associations and document selection while 
   const f = await fixture(request, 7);
   try {
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes');
     const text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();
@@ -215,6 +216,7 @@ test('PUX-3 keeps captured Scene context across resource-only drafts, subviews a
   const f = await fixture(request);
   try {
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes'),
       text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();
@@ -269,6 +271,7 @@ test('PUX-3 retains uncertain saves and edit drafts through History, guarded sel
   let release = () => {};
   try {
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes'),
       text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();
@@ -373,6 +376,7 @@ test('PUX-3 late resource-history responses preserve the active view, focus and 
   let release = () => {};
   try {
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes'),
       text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();

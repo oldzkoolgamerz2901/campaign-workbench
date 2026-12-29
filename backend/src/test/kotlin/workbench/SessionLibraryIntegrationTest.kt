@@ -77,7 +77,8 @@ class SessionLibraryIntegrationTest : StringSpec({
         val review = writing().save(campaign, d.id, change).leftOrNull() as Failure.Conflict
         review.message.contains("Gate → Guide") shouldBe true
         val active = play().transition(campaign, s.id, TransitionScene(play().open(campaign, s.id).getOrNull()!!.revision, s.revision, a)).getOrNull()!!
-        play().move(campaign, s.id, MoveCard(active.revision, b, CardLocation.PILE_1)).isRight() shouldBe true
+        val w = play().create(campaign, s.id, CreatePile(active.revision, "Cards")).getOrNull()!!
+        play().move(campaign, s.id, MoveCard(w.revision, b, CardLocation.pile(w.piles[0].id))).isRight() shouldBe true
         writing().save(campaign, d.id, change.copy(confirmation = review.confirmation)).leftOrNull()!!.code shouldBe "preparation.changed-impact"
         val again = writing().save(campaign, d.id, change).leftOrNull() as Failure.Conflict
         again.message.contains("active Scene") shouldBe true
@@ -86,7 +87,7 @@ class SessionLibraryIntegrationTest : StringSpec({
         val table = play().open(campaign, s.id).getOrNull()!!
         table.activeSceneItemId shouldBe null
         table.sessionCards shouldBe listOf(a)
-        table.pile1.items shouldBe listOf(b)
+        table.piles[0].items shouldBe listOf(b)
         val after = prep().open(campaign, s.id).getOrNull()!!
         after.sceneLinks.isEmpty() shouldBe true
         prep().association(campaign, s.id, a, b, ChangeSceneAssociation(after.revision, true)).isLeft() shouldBe true
@@ -99,7 +100,7 @@ class SessionLibraryIntegrationTest : StringSpec({
         writing().delete(campaign, d.id, updated.revision, both.confirmation).isRight() shouldBe true
         prep().open(campaign, s.id).getOrNull()!!.items.map { it.id } shouldBe listOf(b)
         prep().open(campaign, other.id).getOrNull()!!.items.isEmpty() shouldBe true
-        play().open(campaign, s.id).getOrNull()!!.pile1.items shouldBe listOf(b)
+        play().open(campaign, s.id).getOrNull()!!.piles[0].items shouldBe listOf(b)
     }
 
     "C6 destructive import preserves baseline until reviewed and never runs in bulk" {
@@ -181,7 +182,8 @@ class SessionLibraryIntegrationTest : StringSpec({
         val ids = s.items.map { it.id }
         s = prep().association(campaign, s.id, ids[0], ids[1], ChangeSceneAssociation(s.revision, true)).getOrNull()!!
         val active = play().transition(campaign, s.id, TransitionScene(play().open(campaign, s.id).getOrNull()!!.revision, s.revision, ids[0])).getOrNull()!!
-        val arranged = play().move(campaign, s.id, MoveCard(active.revision, ids[1], CardLocation.PILE_1)).getOrNull()!!
+        val w = play().create(campaign, s.id, CreatePile(active.revision, "Cards")).getOrNull()!!
+        val arranged = play().move(campaign, s.id, MoveCard(w.revision, ids[1], CardLocation.pile(w.piles[0].id))).getOrNull()!!
         val batches = mutableListOf<Set<UUID>>()
         val counted = object : CardLibraries by library() {
             override fun currentCards(campaign: UUID, cards: Set<UUID>) = library().currentCards(campaign, cards).also { batches.add(cards) }
@@ -468,8 +470,9 @@ class SessionLibraryIntegrationTest : StringSpec({
         val old = frozen
         val initial = play().open(campaign, session.id).getOrNull()!!
         val sceneWorkspace = play().transition(campaign, session.id, TransitionScene(initial.revision, frozen.revision, first.id)).getOrNull()!!
-        val pileWorkspace = play().move(campaign, session.id, MoveCard(sceneWorkspace.revision, frozen.items.last().id, CardLocation.PILE_2)).getOrNull()!!
-        val workspace = play().rename(campaign, session.id, RenamePile(pileWorkspace.revision, PileSlot.PILE_2, "Reference")).getOrNull()!!
+        val w = play().create(campaign, session.id, CreatePile(sceneWorkspace.revision, "Cards")).getOrNull()!!
+        val pileWorkspace = play().move(campaign, session.id, MoveCard(w.revision, frozen.items.last().id, CardLocation.pile(w.piles[0].id))).getOrNull()!!
+        val workspace = play().rename(campaign, session.id, RenamePile(pileWorkspace.revision, w.piles[0].id, "Reference")).getOrNull()!!
         val edited = writing().save(campaign, d.id, SaveDraft(d.revision, d.fields.copy(title = "New scene", body = "# New\nSafe <script>evil</script>"))).getOrNull()!!
         val illustrated = writing().replaceImage(campaign, d.id, SaveDraft(edited.revision, edited.fields, "replace"), ImageFixtures.png(13, 9).inputStream()).getOrNull()!!
         val replaced = prep().open(campaign, session.id).getOrNull()!!
@@ -497,9 +500,9 @@ class SessionLibraryIntegrationTest : StringSpec({
         restoredPlay.used shouldBe emptyList()
         restoredPlay.activeSceneItemId shouldBe restored.items.first().id
         restoredPlay.sessionCards shouldBe emptyList()
-        restoredPlay.pile2.items shouldBe listOf(restored.items.last().id)
-        restoredPlay.pile2.cover shouldBe restored.items.last().id
-        restoredPlay.pile2.name shouldBe "Reference"
+        restoredPlay.piles[0].items shouldBe listOf(restored.items.last().id)
+        restoredPlay.piles[0].cover shouldBe restored.items.last().id
+        restoredPlay.piles[0].name shouldBe "Reference"
         val commandType = SaveDraft(illustrated.revision, illustrated.fields.copy(type = "npc"))
         val impact = writing().save(campaign, d.id, commandType).leftOrNull() as Failure.Conflict
         val differentType = writing().save(campaign, d.id, commandType.copy(confirmation = impact.confirmation)).getOrNull()!!

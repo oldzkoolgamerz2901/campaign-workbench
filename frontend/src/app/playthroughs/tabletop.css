@@ -8,7 +8,7 @@
 .table-slots {
   --playing-card-controls-space: 48px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(230px, 285px) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
@@ -408,4 +408,15 @@ dialog select {
 .expanded-dialog {
   box-sizing: border-box;
   width: min(358px, calc(100vw - 32px));
+}
+
+.pile-area { min-width: 0; }
+.pile-strip { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+.runtime-pile { flex: 0 0 min(285px, 100%); }
+
+@media (min-width: 751px) {
+  .pile-area { display: contents; }
+  .pile-tools { grid-column: 2; grid-row: 1; }
+  .scene-slot { grid-column: 1; grid-row: 2; }
+  .pile-strip { grid-column: 2; grid-row: 2; }
 }

@@ -64,7 +64,8 @@ class PlayNotesIntegrationTest : StringSpec({
             notes.create(campaign, s.id, operation.copy(markdown = "different")).leftOrNull()!!.code shouldBe "playnotes.operation-conflict"
             notes.create(campaign, s.id, operation.copy(operation = UUID.randomUUID())).leftOrNull()!!.code shouldBe "playnotes.scene-context"
             val secondRequest = CreatePlayNote(UUID.randomUUID(), scene, "Second", plain)
-            w = play.move(campaign, s.id, MoveCard(w.revision, plain, CardLocation.PILE_1)).getOrNull()!!
+            w = play.create(campaign, s.id, CreatePile(w.revision, "Cards")).getOrNull()!!
+            w = play.move(campaign, s.id, MoveCard(w.revision, plain, CardLocation.pile(w.piles[0].id))).getOrNull()!!
             val second = notes.create(campaign, s.id, secondRequest).getOrNull()!!
             second.scene!!.reference shouldBe ResourceReference(campaign, card)
             second.resource!!.reference shouldBe null

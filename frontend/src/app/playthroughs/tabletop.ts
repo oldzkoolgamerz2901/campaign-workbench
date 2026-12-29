@@ -18,13 +18,13 @@ import { DragDropModule, CdkDragDrop, CDK_DRAG_CONFIG } from '@angular/cdk/drag-
 import { CdkScrollable } from '@angular/cdk/scrolling';
 import { MatMenuModule } from '@angular/material/menu';
 import { MaterialActionMenu, NativeActionPopover } from '../shared/action-menu/action-menu';
-import { PreparedItemData, MoveCard, SceneMovement, PileData } from '../../api/generated';
+import { PreparedItemData, SceneMovement, PileData } from '../../api/generated';
 import { PreparedArtwork } from '../preparation/artwork-sources';
 import { PlayingCard } from '../shared/playing-card/playing-card';
-import { PlayWorkspaceState } from './workspace-state';
+import { cardLocation, PlayWorkspaceState } from './workspace-state';
 
-type Location = MoveCard.DestinationEnum;
-type Pile = 'PILE_1' | 'PILE_2';
+type Location = string;
+type Pile = string;
 @Component({
   selector: 'play-tabletop',
   imports: [
@@ -59,13 +59,40 @@ export class Tabletop {
   readonly group = input('');
   readonly contentsOpen = input(true);
   readonly openDocument = output<string>();
-  readonly pileSlots: Pile[] = ['PILE_1', 'PILE_2'];
-  readonly locations: { id: Location; title: string }[] = [
-    { id: 'SESSION_CARDS', title: 'Session Cards' },
-    { id: 'PILE_1', title: 'Pile 1' },
-    { id: 'PILE_2', title: 'Pile 2' },
-    { id: 'USED', title: 'Used' },
-  ];
+  readonly piles = computed(() => this.state.current()?.piles ?? []);
+  readonly locations = computed(() => [
+    {id: 'SESSION_CARDS', title: 'Session Cards'},
+    ...this.piles().map(pile => ({id: pile.id, title: pile.name})),
+    {id: 'USED', title: 'Used'},
+  ]);
+  readonly creating = signal(false);
+  readonly newName = signal('');
+  private readonly table: ElementRef<HTMLElement> = inject(ElementRef);
+  startCreate() {
+    this.newName.set('');
+    this.creating.set(true);
+    afterNextRender(() => this.table.nativeElement.querySelector<HTMLInputElement>('.new-name')?.focus(), {injector: this.injector});
+  }
+  async createPile() {
+    if (!this.newName().trim() || !(await this.state.create(this.newName().trim()))) return;
+    this.creating.set(false);
+    const id = this.piles().at(-1)?.id;
+    afterNextRender(() => {
+      const node = this.table.nativeElement.querySelector<HTMLElement>(`[data-pile-id="${id}"]`);
+      node?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      node?.querySelector<HTMLElement>('button')?.focus({preventScroll: true});
+    }, {injector: this.injector});
+  }
+  orderPile(index: number, delta: number) {
+    const ids = this.piles().map(pile => pile.id);
+    [ids[index], ids[index + delta]] = [ids[index + delta], ids[index]];
+    void this.state.order(ids);
+  }
+  async deletePile(pile: PileData) {
+    if (pile.items.length && !window.confirm(`Delete ${pile.name} and return its ${pile.items.length} cards to Session Cards?`)) return;
+    if (await this.state.delete(pile.id, !!pile.items.length))
+      this.table.nativeElement.querySelector<HTMLElement>('.new-pile')?.focus();
+  }
   readonly locked = computed(
     () =>
       this.disabled() ||
@@ -75,7 +102,7 @@ export class Tabletop {
   );
   readonly filtered = computed(() => !!this.query().trim() || !!this.group());
   readonly usedOpen = signal(false);
-  readonly openedPile = signal<Pile>('PILE_1');
+  readonly openedPile = signal<Pile>('');
   readonly pileViewGeneration = signal(0);
   readonly pileName = signal('');
   readonly renaming = signal<Pile | null>(null);
@@ -99,8 +126,7 @@ export class Tabletop {
     return overview
       ? this.entries([
           ...new Set([
-            ...overview.workspace.pile1.items,
-            ...overview.workspace.pile2.items,
+            ...overview.workspace.piles.flatMap(pile => pile.items),
             ...overview.relatedItemIds,
           ]),
         ]).filter(
@@ -156,51 +182,39 @@ export class Tabletop {
         : [];
     });
   }
-  pile(slot: Pile): PileData {
-    return (
-      (slot === 'PILE_1' ? this.state.current()?.pile1 : this.state.current()?.pile2) ?? {
-        name: null,
-        items: [],
-        cover: null,
-      }
-    );
+  pile(slot: Pile) {
+    return this.piles().find(pile => pile.id === slot);
   }
-
   renamePile(slot: Pile, event: Event) {
     this.renameOpener = event.currentTarget as HTMLElement;
-    this.pileName.set(this.pile(slot).name ?? '');
+    this.pileName.set(this.pile(slot)?.name ?? '');
     this.renaming.set(slot);
   }
   cancelRename() {
     this.renaming.set(null);
-    this.renameOpener?.focus();
+    afterNextRender(() => this.renameOpener?.focus(), {injector: this.injector});
   }
   async savePileName(slot: Pile) {
     if (this.locked()) return;
-    if (await this.state.rename(slot, this.pileName().trim() || null)) this.cancelRename();
+    if (await this.state.rename(slot, this.pileName().trim())) this.cancelRename();
   }
   closeCardActions(event: Event, leaving = false) {
     (event.currentTarget as HTMLElement).closest<HTMLElement>('[popover]')?.hidePopover();
     if (leaving) this.pileClose()?.nativeElement.focus();
   }
   pileTitle(slot: Pile) {
-    return this.pile(slot).name ?? (slot === 'PILE_1' ? 'Pile 1' : 'Pile 2');
+    return this.pile(slot)?.name ?? '';
   }
   location(id: string) {
     const w = this.state.current();
     return w?.activeSceneItemId === id
       ? 'Active Scene'
-      : w?.pile1.items.includes(id)
-        ? this.pileTitle('PILE_1')
-        : w?.pile2.items.includes(id)
-          ? this.pileTitle('PILE_2')
-          : w?.used.includes(id)
-            ? 'Used'
-            : 'Session Cards';
+      : w?.piles.find(pile => pile.items.includes(id))?.name ?? (w?.used.includes(id) ? 'Used' : 'Session Cards');
   }
   cycle(slot: Pile, delta: number) {
-    const pile = this.pile(slot),
-      at = pile.items.indexOf(pile.cover ?? '');
+    const pile = this.pile(slot);
+    if (!pile) return;
+    const at = pile.items.indexOf(pile.cover ?? '');
     if (pile.items.length > 1)
       void this.state.cover(slot, pile.items[(at + delta + pile.items.length) % pile.items.length]);
   }
@@ -221,12 +235,11 @@ export class Tabletop {
     if (!workspace) return [];
     if (location === 'SESSION_CARDS') return workspace.sessionCards;
     if (location === 'USED') return workspace.used;
-    return this.pile(location).items;
+    return this.pile(location)?.items ?? [];
   }
 
   locationTitle(location: Location) {
-    if (location === 'PILE_1' || location === 'PILE_2') return this.pileTitle(location);
-    return this.locations.find((entry) => entry.id === location)?.title;
+    return this.locations().find((entry) => entry.id === location)?.title;
   }
 
   openOverlayPlacement(item: PreparedItemData, source: Location, actionId: string, expanded: boolean, event: Event) {
@@ -241,7 +254,7 @@ export class Tabletop {
     this.placementOpener = opener;
     opener.focus({ preventScroll: true });
     this.placement.set({ id: item.id, title: item.title, source });
-    this.placementDestination.set(this.locations.find((entry) => entry.id !== source)!.id);
+    this.placementDestination.set(this.locations().find((entry) => entry.id !== source)!.id);
     afterNextRender(() => this.placementDialog()?.nativeElement.showModal(), { injector: this.injector });
   }
 
@@ -359,7 +372,7 @@ export class Tabletop {
     const movements: SceneMovement[] = keep
       ? []
       : Object.entries(this.choices()).flatMap(([item, destination]) =>
-          destination ? [{ item, destination }] : [],
+          destination ? [{ item, destination: cardLocation(destination) }] : [],
         );
     if (
       await this.state.transition({

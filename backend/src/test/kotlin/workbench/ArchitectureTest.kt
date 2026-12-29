@@ -13,6 +13,8 @@ class ArchitectureTest : StringSpec({
     "domain and application dependencies point inward" {
         val classes = ClassFileImporter().withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("workbench")
+        noClasses().that().resideInAPackage("workbench.playthroughs..")
+            .should().dependOnClassesThat().resideInAPackage("workbench.sharing..").check(classes)
         noClasses().that().resideInAPackage("..domain..")
             .should().dependOnClassesThat().resideInAnyPackage(
                 "org.springframework..", "jakarta.persistence..", "java.nio.file..", "java.net..",

@@ -2,9 +2,10 @@ package workbench.playthroughs.domain
 
 import java.util.UUID
 import workbench.playthroughs.api.CardLocation
+import workbench.playthroughs.api.LocationKind
 
-data class RuntimePile(val name: String? = null, val items: List<UUID> = emptyList(), val cover: UUID? = null) {
-    fun valid() = (name == null || (name.isNotBlank() && name.length <= 200)) &&
+data class RuntimePile(val id: UUID, val name: String, val items: List<UUID> = emptyList(), val cover: UUID? = null) {
+    fun valid() = ((name.isNotBlank() && name.length <= 200)) &&
         items.distinct().size == items.size && if (items.isEmpty()) cover == null else cover in items
 
     fun retaining(members: Set<UUID>): RuntimePile {
@@ -19,51 +20,50 @@ data class RuntimePile(val name: String? = null, val items: List<UUID> = emptyLi
 
 data class PlayWorkspace(
     val session: UUID, val revision: Long, val sessionCards: List<UUID>, val used: List<UUID>,
-    val activeSceneItemId: UUID? = null, val pile1: RuntimePile = RuntimePile(), val pile2: RuntimePile = RuntimePile()
+    val activeSceneItemId: UUID? = null, val piles: List<RuntimePile> = emptyList()
 ) {
-    fun all() = sessionCards + used + pile1.items + pile2.items + listOfNotNull(activeSceneItemId)
+    fun all() = sessionCards + used + piles.flatMap { it.items } + listOfNotNull(activeSceneItemId)
     fun valid(membership: List<UUID>, scenes: Set<UUID>): Boolean {
         val all = all()
         return revision >= 0 && all.size == all.distinct().size && all.toSet() == membership.toSet() &&
-            pile1.valid() && pile2.valid() && (activeSceneItemId == null || activeSceneItemId in scenes)
+            piles.all { it.valid() } && piles.distinctBy { it.id }.size == piles.size && (activeSceneItemId == null || activeSceneItemId in scenes)
     }
     fun reconcile(membership: List<UUID>, scenes: Set<UUID>): PlayWorkspace {
         val members = membership.toSet()
-        val additions = membership.filter { it !in all().toSet() }
+        val placed = all().toSet()
+        val additions = membership.filter { it !in placed }
         val invalidScene = activeSceneItemId?.takeIf { it in members && it !in scenes }
         val next = copy(
             sessionCards = additions + listOfNotNull(invalidScene) + sessionCards.filter { it in members },
-            used = used.filter { it in members }, pile1 = pile1.retaining(members), pile2 = pile2.retaining(members),
+            used = used.filter { it in members }, piles = piles.map { it.retaining(members) },
             activeSceneItemId = activeSceneItemId?.takeIf { it in members && it in scenes }
         )
         return if (next == this) this else next.copy(revision = revision + 1)
     }
-    fun items(location: CardLocation) = when (location) {
-        CardLocation.SESSION_CARDS -> sessionCards
-        CardLocation.USED -> used
-        CardLocation.PILE_1 -> pile1.items
-        CardLocation.PILE_2 -> pile2.items
+    fun accepts(location: CardLocation) = when (location.kind) {
+        LocationKind.PILE -> piles.any { it.id == location.pile }
+        else -> location.pile == null
     }
-    fun withItems(location: CardLocation, ids: List<UUID>): PlayWorkspace = when (location) {
-        CardLocation.SESSION_CARDS -> copy(sessionCards = ids)
-        CardLocation.USED -> copy(used = ids)
-        CardLocation.PILE_1 -> copy(pile1 = pile1.copy(items = ids))
-        CardLocation.PILE_2 -> copy(pile2 = pile2.copy(items = ids))
+    fun items(location: CardLocation) = when (location.kind) {
+        LocationKind.SESSION_CARDS -> sessionCards
+        LocationKind.USED -> used
+        LocationKind.PILE -> piles.single { it.id == location.pile }.items
+    }
+    fun updatePile(id: UUID?, change: (RuntimePile) -> RuntimePile) =
+        copy(piles = piles.map { if (it.id == id) change(it) else it })
+
+    fun withItems(location: CardLocation, ids: List<UUID>): PlayWorkspace = when (location.kind) {
+        LocationKind.SESSION_CARDS -> copy(sessionCards = ids)
+        LocationKind.USED -> copy(used = ids)
+        LocationKind.PILE -> updatePile(location.pile) { it.copy(items = ids, cover = it.cover ?: ids.firstOrNull()) }
     }
     fun without(id: UUID) = copy(sessionCards = sessionCards - id, used = used - id,
-        pile1 = pile1.retaining((pile1.items - id).toSet()), pile2 = pile2.retaining((pile2.items - id).toSet()))
+        piles = piles.map { if (id in it.items) it.retaining(it.items.toSet() - id) else it })
 
-    /** Caller checks membership, Scene protection and insertion bounds before applying. */
     fun move(id: UUID, to: CardLocation, index: Int?): PlayWorkspace {
-        val removed = without(id)
-        val target = removed.items(to).toMutableList()
-        val at = index ?: if (to == CardLocation.PILE_1 || to == CardLocation.PILE_2) target.size else 0
-        target.add(at, id)
-        val next = removed.withItems(to, target)
-        return when (to) {
-            CardLocation.PILE_1 -> next.copy(pile1 = next.pile1.copy(cover = next.pile1.cover ?: id))
-            CardLocation.PILE_2 -> next.copy(pile2 = next.pile2.copy(cover = next.pile2.cover ?: id))
-            else -> next
-        }
+        val base = if (id in items(to)) this else without(id)
+        val target = (base.items(to) - id).toMutableList()
+        target.add(index ?: if (to.kind == LocationKind.PILE) target.size else 0, id)
+        return base.withItems(to, target)
     }
 }

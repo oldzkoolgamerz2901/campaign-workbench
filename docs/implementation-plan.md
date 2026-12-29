@@ -13,6 +13,10 @@ For approved behavior, start at the [product specification](product-specificatio
 - **Play presentation.** Keep Active Scene fixed alongside a horizontally scrollable pile region on desktop, with Scene above the region on narrower screens. Keep the New pile action visible and bring newly created piles into view. Retain the existing physical cards, cover cycling, Show all, expanded cards, card menu/explicit Move to and local-only drag reorder. Use established Sharing-style pile management actions without reusing the Sharing domain or SharedCardTray. Reuse PlayingCard, the workspace state and existing Angular/CDK mechanisms. No dependency additions.
 - **Drawer.** Move the existing Notes/Document panel into a non-modal overlay in Play only, with independent scrolling and Play-specific visibility state. Closed on entry; explicit Notes or document activation opens the appropriate mode. Keep existing panel content mounted to retain drafts/document and preserve focus, association, recovery, history and navigation guards. No notes persistence or Prepare presentation changes.
 
+### PLAY-P1 — approved implementation increment
+
+Implement PLAY-01–10 in Playthroughs, the workspace JSON migration, Session Archives and the Angular Play state, tabletop and mounted drawer. Regenerate the client from live OpenAPI. Preserve Prepare, Sharing, note storage and unique placement. Verify legacy data retention, strict import and remapping, revision conflicts, session isolation, pile and Scene commands, draft recovery and card interactions. Check zero, one, three and five piles at 1280×800, 1440×900 and narrow widths. Record formal evidence separately.
+
 ## Aquatic enemy catalogue addition — 2026-12-23
 
 Scope: add Merfolk Skirmisher and Wavebender (printed p. 209), and Sahuagin Warrior, Priest and Baron (printed pp. 264–265) from the supplied Monster Manual PDF. Preserve complete mechanics using the existing family-folder Markdown format, deterministic identifiers and build-time packaging. Catalogue grows from 181 entries in 52 files to 186 in 54 files. No parser, API, schema or dependency changes are needed.

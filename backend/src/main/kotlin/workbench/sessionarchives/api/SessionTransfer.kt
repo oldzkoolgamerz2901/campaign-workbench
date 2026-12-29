@@ -13,5 +13,6 @@ data class SessionTransfer(
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val version: Int,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val sessions: List<SessionData>,
     @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val workspaces: List<ArchivedWorkspace>,
-    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val notes: List<workbench.playthroughs.api.PlayNoteData>
+    @field:Schema(requiredMode = Schema.RequiredMode.REQUIRED) val notes: List<workbench.playthroughs.api.PlayNoteData>,
+    val workspaceVersion: Int = 2
 )

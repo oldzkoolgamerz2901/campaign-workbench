@@ -10,6 +10,7 @@ async function fixture(
   related = false,
   backText?: string,
   extraCards = 0,
+  pileCount = 2,
 ) {
   const root = await mkdtemp(join(tmpdir(), 'workbench-t2-'));
   const names = [
@@ -71,7 +72,14 @@ async function fixture(
   ).json();
   const ids = session.items.map((item: { id: string }) => item.id) as string[];
   const url = `/?campaign=${campaign.id}&session=${session.id}&mode=play&view=prepare`;
-  return { root, campaign, session, endpoint, ids, url };
+  let workspace = await (await request.get(`${endpoint}/workspace`)).json();
+  for (let i = 0; i < pileCount; i++) {
+    const response = await request.post(`${endpoint}/workspace/create-pile`, {data: {revision: workspace.revision, name: `Pile ${i+1}` }});
+    expect(response.ok()).toBe(true);
+    workspace = await response.json();
+  }
+  const piles = workspace.piles.map((pile: {id: string}) => pile.id) as string[];
+  return { root, campaign, session, endpoint, ids, url, piles };
 }
 
 async function action(page: Page, title: string, name: string) {
@@ -130,12 +138,12 @@ test('P7 Library inspection and uncertain Add preserve piles, Scene, Used and gu
     const [scene, npc, relic, fourth] = f.ids;
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
     for (const [item, destination] of [
-      [npc, 'PILE_1'],
-      [relic, 'PILE_2'],
+      [npc, f.piles[0]],
+      [relic, f.piles[1]],
       [fourth, 'USED'],
     ]) {
       const response = await request.post(`${f.endpoint}/workspace/move`, {
-        data: { revision: w.revision, item, destination },
+        data: { revision: w.revision, item, destination: destination === 'USED' ? {kind: 'USED'} : {kind: 'PILE', pile: destination} },
       });
       expect(response.ok(), await response.text()).toBe(true);
       w = await response.json();
@@ -146,6 +154,7 @@ test('P7 Library inspection and uncertain Add preserve piles, Scene, Used and gu
     expect(activated.ok(), await activated.text()).toBe(true);
     const before = await activated.json();
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes');
     const text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();
@@ -177,8 +186,8 @@ test('P7 Library inspection and uncertain Add preserve piles, Scene, Used and gu
     await mode(page, 'Play');
     await expect(page.locator('play-tabletop')).toBeVisible();
     const after = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(after.pile1).toEqual(before.pile1);
-    expect(after.pile2).toEqual(before.pile2);
+    expect(after.piles[0]).toEqual(before.piles[0]);
+    expect(after.piles[1]).toEqual(before.piles[1]);
     expect(after.used).toEqual(before.used);
     expect(after.activeSceneItemId).toBe(scene);
     expect(after.sessionCards).toHaveLength(1);
@@ -222,9 +231,10 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
       })
     ).json();
     await page.goto(f.url);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const table = page.locator('play-tabletop'),
-      p1 = page.getByRole('region', { name: 'Runtime Pile 1', exact: true }),
-      p2 = page.getByRole('region', { name: 'Runtime Pile 2', exact: true });
+      p1 = page.locator(`[data-pile-id="${f.piles[0]}"]`),
+      p2 = page.locator(`[data-pile-id="${f.piles[1]}"]`);
     await expect(
       page
         .getByRole('navigation', { name: 'Play supporting panel' })
@@ -242,8 +252,8 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
     await expect(p1).toContainText('Relic');
     await expect(page.locator('.source-page')).toContainText('Complete frozen NPC document.');
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(w.pile1.items).toEqual([npc, relic]);
-    expect(w.pile1.cover).toBe(relic);
+    expect(w.piles[0].items).toEqual([npc, relic]);
+    expect(w.piles[0].cover).toBe(relic);
     await p1.getByRole('button', { name: 'Rename pile: Pile 1', exact: true }).click();
     await p1.getByLabel('Pile name', { exact: true }).fill('References');
     await p1.getByRole('button', { name: 'Save pile name', exact: true }).click();
@@ -257,8 +267,8 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
     );
     await saved(page);
     w = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(w.pile1.items).toEqual([relic, npc]);
-    expect(w.pile1.cover).toBe(relic);
+    expect(w.piles[0].items).toEqual([relic, npc]);
+    expect(w.piles[0].cover).toBe(relic);
     await pile.getByRole('button', { name: 'Card actions: Relic', exact: true }).press('Enter');
     await page
       .getByRole('group', { name: 'Actions for Relic', exact: true })
@@ -304,9 +314,10 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
       });
     }
     await page.reload();
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await expect(p1).toContainText('References');
     await expect(p2).toContainText('Relic');
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items).toEqual([
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].items).toEqual([
       npc,
     ]);
     await page
@@ -314,11 +325,8 @@ test('two piles preserve covers/order, unique locations, reader and keyboard-acc
       .getByRole('button', { name: 'Document', exact: true })
       .click();
     await page.getByLabel('Current session', { exact: true }).selectOption(other.id);
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Play supporting panel' })
-        .getByRole('button', { name: 'Notes', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.reading-support-active')).toBeHidden();
+    await expect(page.locator('.runtime-pile')).toHaveCount(0);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
@@ -342,8 +350,8 @@ test('Scene overview uses explicit links, atomically customizes piles and retain
     await action(page, 'Scene', 'Activate Scene');
     const dialog = page.getByRole('dialog', { name: 'Activate / Change Scene', exact: true });
     await dialog.getByRole('button', { name: 'Customize placements', exact: true }).click();
-    await dialog.getByLabel('Placement: NPC', { exact: true }).selectOption('PILE_1');
-    await dialog.getByLabel('Placement: Relic', { exact: true }).selectOption('PILE_2');
+    await dialog.getByLabel('Placement: NPC', { exact: true }).selectOption(f.piles[0]);
+    await dialog.getByLabel('Placement: Relic', { exact: true }).selectOption(f.piles[1]);
     // A concurrent Preparation edit invalidates the overview, without moving anything.
     s = await (
       await request.put(f.endpoint, {
@@ -364,14 +372,14 @@ test('Scene overview uses explicit links, atomically customizes piles and retain
     await dialog
       .getByRole('button', { name: 'Refresh overview / retain choices', exact: true })
       .click();
-    await expect(dialog.getByLabel('Placement: NPC', { exact: true })).toHaveValue('PILE_1');
+    await expect(dialog.getByLabel('Placement: NPC', { exact: true })).toHaveValue(f.piles[0]);
     await dialog.getByRole('button', { name: 'Confirm Scene and placements', exact: true }).click();
     await expect(dialog).not.toBeVisible();
     await saved(page);
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
     expect(w.activeSceneItemId).toBe(scene);
-    expect(w.pile1.items).toEqual([npc]);
-    expect(w.pile2.items).toEqual([relic]);
+    expect(w.piles[0].items).toEqual([npc]);
+    expect(w.piles[1].items).toEqual([relic]);
     await action(page, 'Fourth', 'Move to Pile 1');
     await saved(page);
     await page.getByRole('button', { name: 'Change Scene', exact: true }).click();
@@ -382,7 +390,7 @@ test('Scene overview uses explicit links, atomically customizes piles and retain
       ...w,
       revision: w.revision + 1,
       sessionCards: w.sessionCards.filter((id: string) => id !== fourth),
-      pile1: { ...w.pile1, items: [npc, fourth] },
+      piles: [{ ...w.piles[0], items: [npc, fourth] }, w.piles[1]],
     });
     await page.getByRole('button', { name: 'Change Scene', exact: true }).click();
     await dialog.getByRole('combobox', { name: 'Scene', exact: true }).selectOption(fourth);
@@ -390,8 +398,8 @@ test('Scene overview uses explicit links, atomically customizes piles and retain
     await saved(page);
     w = await (await request.get(`${f.endpoint}/workspace`)).json();
     expect(w.activeSceneItemId).toBe(fourth);
-    expect(w.pile1.items).toEqual([npc]);
-    expect(w.pile2.items).toEqual([relic]);
+    expect(w.piles[0].items).toEqual([npc]);
+    expect(w.piles[1].items).toEqual([relic]);
     expect(w.sessionCards[0]).toBe(scene);
     await page.getByRole('button', { name: 'Deactivate Scene', exact: true }).click();
     await saved(page);
@@ -474,8 +482,8 @@ test('surface gestures distinguish clicks and controls and use explicit moves be
     await page.goto(f.url);
     const table = page.locator('play-tabletop');
     const card = () => table.getByRole('article', { name: 'Read: NPC', exact: true });
-    const p1 = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
-    const p2 = page.getByRole('region', { name: 'Runtime Pile 2', exact: true });
+    const p1 = page.locator(`[data-pile-id="${f.piles[0]}"]`);
+    const p2 = page.locator(`[data-pile-id="${f.piles[1]}"]`);
     const initial = await (await request.get(`${f.endpoint}/workspace`)).json();
     await expect(table.locator('.drag-handle')).toHaveCount(0);
     // Small pointer jitter remains a click rather than starting a drag.
@@ -487,10 +495,7 @@ test('surface gestures distinguish clicks and controls and use explicit moves be
     await expect(page.locator('.cdk-drag-preview')).toHaveCount(0);
     await page.mouse.up();
     await expect(page.locator('.source-page')).toContainText('Complete frozen NPC document.');
-    await page
-      .getByRole('navigation', { name: 'Play supporting panel' })
-      .getByRole('button', { name: 'Notes', exact: true })
-      .click();
+    await page.getByRole('navigation', {name:'Play supporting panel'}).getByRole('button', {name:'Close', exact:true}).click();
     // Moving the pointer from nested controls must never initiate a card drag.
     for (const control of [
       card().getByRole('button', { name: 'Flip to back' }),
@@ -508,10 +513,6 @@ test('surface gestures distinguish clicks and controls and use explicit moves be
     await expect(card()).toHaveAttribute('data-side', 'back');
     await expect(card()).not.toHaveClass(/flipping/);
     expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(initial);
-    await page
-      .getByRole('navigation', { name: 'Play supporting panel' })
-      .getByRole('button', { name: 'Notes', exact: true })
-      .click();
     const before = await (await request.get(`${f.endpoint}/workspace`)).json();
     await startSurfaceDrag(page, card());
     const preview = page.locator('.cdk-drag-preview playing-card article');
@@ -606,7 +607,7 @@ test('explicit moves transfer individual cards and local drag preserves the cove
   const [, npc, relic] = f.ids;
   try {
     await page.goto(f.url);
-    const target = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
+    const target = page.locator(`[data-pile-id="${f.piles[0]}"]`);
     await action(page, 'NPC', 'Move to Pile 1');
     await saved(page);
     await expect(target.getByRole('article', { name: 'Read: NPC' })).toBeVisible();
@@ -631,15 +632,15 @@ test('explicit moves transfer individual cards and local drag preserves the cove
     await page.mouse.move(to.x + to.width / 2, to.y + 2, { steps: 25 });
     await page.mouse.up();
     await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
+      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].items)
       .toEqual([relic, npc]);
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(npc);
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].cover).toBe(npc);
     await overlay.getByRole('button', { name: 'Close pile', exact: true }).click();
     await action(page, 'NPC', 'Move to Pile 2');
     await saved(page);
     const w = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(w.pile1.items).toEqual([relic]);
-    expect(w.pile2.items).toEqual([npc]);
+    expect(w.piles[0].items).toEqual([relic]);
+    expect(w.piles[1].items).toEqual([npc]);
     const handle = target.getByRole('article', { name: 'Read: Relic', exact: true });
     const c = (await handle.boundingBox())!;
     await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
@@ -676,7 +677,7 @@ test('failed and uncertain actions retain intent, guard navigation and never rep
     await expect(page).toHaveURL(/mode=play/);
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
     await request.post(`${f.endpoint}/workspace/move`, {
-      data: { revision: w.revision, item: npc, destination: 'USED' },
+      data: { revision: w.revision, item: npc, destination: {kind: 'USED'} },
     });
     await page.unroute(`**${f.endpoint}/workspace/move`);
     await page.getByRole('button', { name: 'Review / retry table action', exact: true }).click();
@@ -705,7 +706,7 @@ test('Play → Prepare → Play reconciles additions/removals and preserves read
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
     w = await (
       await request.post(`${f.endpoint}/workspace/move`, {
-        data: { revision: w.revision, item: npc, destination: 'PILE_1' },
+        data: { revision: w.revision, item: npc, destination: {kind: 'PILE', pile: f.piles[0]} },
       })
     ).json();
     w = await (
@@ -744,6 +745,7 @@ test('Play → Prepare → Play reconciles additions/removals and preserves read
     });
     await mode(page, 'Play');
     await opening;
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await page
       .getByRole('navigation', { name: 'Play supporting panel' })
       .getByRole('button', { name: 'Document', exact: true })
@@ -757,7 +759,7 @@ test('Play → Prepare → Play reconciles additions/removals and preserves read
     await expect(page.locator('.source-page')).toContainText('Complete frozen Fourth document.');
     const after = await (await request.get(`${f.endpoint}/workspace`)).json();
     expect(after.activeSceneItemId).toBe(scene);
-    expect(after.pile1.items).toEqual([]);
+    expect(after.piles[0].items).toEqual([]);
     expect(after.sessionCards).toEqual([relic, fourth]);
   } finally {
     await rm(f.root, { recursive: true, force: true });
@@ -794,12 +796,14 @@ test('flips preserve Play actions and notes across all locations and reset reope
     await flipBack(card('NPC'), 'NPC');
     expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(before);
     await expect(card('NPC').locator('article')).not.toHaveClass(/selected/);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes');
     await notes
       .getByLabel('PlayNote Markdown', { exact: true })
       .fill('A note while reading the back.');
     await notes.getByRole('button', { name: 'Save PlayNote', exact: true }).click();
     await expect(notes.getByLabel('PlayNote Markdown', { exact: true })).toHaveValue('');
+    await page.getByRole('navigation', {name:'Play supporting panel'}).getByRole('button', {name:'Close', exact:true}).click();
     await expect(card('NPC').locator('article')).toHaveAttribute('data-side', 'back');
     await page.getByRole('searchbox', { name: 'Find in session', exact: true }).fill('NPC');
     await expect(card('NPC').locator('article')).toHaveAttribute('data-side', 'back');
@@ -957,18 +961,18 @@ test.describe('touch surface gestures', () => {
       };
       await gesture('NPC', tray.getByRole('article', { name: 'Read: Relic', exact: true }));
       await expect
-        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
+        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].items)
         .toEqual([f.ids[2], f.ids[1]]);
-      expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
+      expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].cover).toBe(
         f.ids[1],
       );
       await trayAction(page, 'NPC', 'Move to…');
       await savePlacement(page, { destination: 'Pile 2' });
       await expect
-        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile2.items)
+        .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).piles[1].items)
         .toEqual([f.ids[1]]);
       const committed = await (await request.get(`${f.endpoint}/workspace`)).json();
-      expect(committed.pile1.cover).toBe(f.ids[2]);
+      expect(committed.piles[0].cover).toBe(f.ids[2]);
       await gesture('Relic', tray.getByRole('button', { name: 'Close pile' }), true);
       expect(await (await request.get(`${f.endpoint}/workspace`)).json()).toEqual(committed);
       await tray.getByRole('button', { name: 'Card actions: Relic', exact: true }).tap();
@@ -1074,14 +1078,14 @@ test('PUX-2 modal grid reorders across rows and supports keyboard placement', as
     let w = await (await request.get(`${f.endpoint}/workspace`)).json();
     for (const item of f.ids) {
       const response = await request.post(`${f.endpoint}/workspace/move`, {
-        data: { revision: w.revision, item, destination: 'PILE_1' },
+        data: { revision: w.revision, item, destination: {kind: 'PILE', pile: f.piles[0]} },
       });
       expect(response.ok()).toBe(true);
       w = await response.json();
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(f.url);
-    const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
+    const pile = page.locator(`[data-pile-id="${f.piles[0]}"]`);
     const opener = pile.getByRole('button', { name: 'Show all: Pile 1', exact: true });
     await pile.getByRole('button', { name: /^Card actions:/ }).click();
     await expect(page.getByRole('menu')).toBeVisible();
@@ -1108,9 +1112,9 @@ test('PUX-2 modal grid reorders across rows and supports keyboard placement', as
     ordered.splice(7, 1);
     ordered.splice(1, 0, f.ids[7]);
     await expect
-      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items)
+      .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].items)
       .toEqual(ordered);
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].cover).toBe(
       f.ids[0],
     );
     // Native popovers stay interactive above the native modal and retain keyboard ordering.
@@ -1132,7 +1136,7 @@ test('PUX-2 modal grid reorders across rows and supports keyboard placement', as
     await sceneTrigger.click();
     await expect(sceneActions).toBeHidden();
     for (const [title, id, label, destination] of [
-      ['NPC', f.ids[1], 'Pile 2', 'PILE_2'],
+      ['NPC', f.ids[1], 'Pile 2', f.piles[1]],
       ['Scene', f.ids[0], 'Session Cards', 'SESSION_CARDS'],
       ['Relic', f.ids[2], 'Used', 'USED'],
     ]) {
@@ -1141,8 +1145,8 @@ test('PUX-2 modal grid reorders across rows and supports keyboard placement', as
       await expect
         .poll(async () => {
           const state = await (await request.get(`${f.endpoint}/workspace`)).json();
-          return destination === 'PILE_2'
-            ? state.pile2.items
+          return destination === f.piles[1]
+            ? state.piles[1].items
             : destination === 'USED'
               ? state.used
               : state.sessionCards;
@@ -1151,7 +1155,7 @@ test('PUX-2 modal grid reorders across rows and supports keyboard placement', as
       await expect(tray).toBeVisible();
     }
     w = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(w.pile1.cover).toBe(f.ids[7]);
+    expect(w.piles[0].cover).toBe(f.ids[7]);
     await tray.getByRole('button', { name: 'Close pile', exact: true }).press('Enter');
     await expect(opener).toBeFocused();
   } finally {
@@ -1164,7 +1168,7 @@ async function fillPile(request: APIRequestContext, endpoint: string, ids: strin
   let w = await (await request.get(`${endpoint}/workspace`)).json();
   for (const item of ids) {
     const response = await request.post(`${endpoint}/workspace/move`, {
-      data: { revision: w.revision, item, destination: 'PILE_1' },
+      data: { revision: w.revision, item, destination: {kind: 'PILE', pile: w.piles[0].id} },
     });
     expect(response.ok()).toBe(true);
     w = await response.json();
@@ -1179,8 +1183,8 @@ test('PUX-2 compact piles handle zero, one and two cards, rename and cover cycli
   const f = await fixture(request);
   try {
     await page.goto(f.url);
-    const p1 = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
-    const p2 = page.getByRole('region', { name: 'Runtime Pile 2', exact: true });
+    const p1 = page.locator(`[data-pile-id="${f.piles[0]}"]`);
+    const p2 = page.locator(`[data-pile-id="${f.piles[1]}"]`);
     await expect(p1.locator('.pile-count')).toHaveText('0 cards');
     await expect(
       p1.getByRole('button', { name: 'Next cover: Pile 1', exact: true }),
@@ -1207,13 +1211,13 @@ test('PUX-2 compact piles handle zero, one and two cards, rename and cover cycli
     await expect(p1.getByLabel('Pile name', { exact: true })).toBeFocused();
     await p1.getByLabel('Pile name', { exact: true }).fill('Discarded');
     await p1.getByLabel('Pile name', { exact: true }).press('Escape');
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.name).toBeNull();
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].name).toBe('Pile 1');
     await read(page, 'NPC');
     await p1.getByRole('button', { name: 'Next cover: Pile 1', exact: true }).press('Enter');
     await saved(page);
     await expect(p1.getByRole('article', { name: 'Read: Relic', exact: true })).toBeVisible();
     await expect(page.locator('.source-page')).toContainText('Complete frozen NPC document.');
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.items).toEqual([
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].items).toEqual([
       f.ids[1],
       f.ids[2],
     ]);
@@ -1325,7 +1329,7 @@ test('PUX-2 failed modal movement retains intent and retries with accessible key
       .poll(async () => (await (await request.get(`${f.endpoint}/workspace`)).json()).used)
       .toEqual([f.ids[0]]);
     await expect(tray.getByRole('alert')).toHaveCount(0);
-    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).pile1.cover).toBe(
+    expect((await (await request.get(`${f.endpoint}/workspace`)).json()).piles[0].cover).toBe(
       f.ids[1],
     );
     await keyboardMove('NPC', 'Move to…');
@@ -1335,8 +1339,8 @@ test('PUX-2 failed modal movement retains intent and retries with accessible key
     await saved(page);
     await expect(tray).toContainText('This pile is empty.');
     const after = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(after.pile2.items).toEqual([f.ids[1]]);
-    expect(after.pile1.cover).toBeNull();
+    expect(after.piles[1].items).toEqual([f.ids[1]]);
+    expect(after.piles[0].cover).toBeNull();
     expect(after.sessionCards).toEqual([f.ids[2], f.ids[3]]);
   } finally {
     await rm(f.root, { recursive: true, force: true });
@@ -1352,7 +1356,7 @@ test('Play reveals the document panel from a pile on a narrow screen', async ({
     await fillPile(request, f.endpoint, [f.ids[1]]);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(f.url);
-    await page.getByRole('button', { name: 'Hide Notes / Document panel' }).click();
+    await expect(page.locator('.reading-support-active')).toBeHidden();
     await expect(page.getByRole('button', { name: 'Show Notes / Document panel' })).toBeVisible();
     await page.getByRole('button', { name: 'Show all: Pile 1', exact: true }).click();
     const tray = page.getByRole('dialog', { name: 'Pile 1 · Show all', exact: true });
@@ -1409,9 +1413,9 @@ test('Play expansion preserves tray focus and allows keyboard moves', async ({
     await expect(expanded).toBeHidden();
     await expect(tray.getByRole('button', { name: 'Close pile' })).toBeFocused();
     const workspace = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(workspace.pile1.items).toEqual([f.ids[1]]);
-    expect(workspace.pile1.cover).toBe(f.ids[1]);
-    expect(workspace.pile2.items).toEqual([f.ids[2]]);
+    expect(workspace.piles[0].items).toEqual([f.ids[1]]);
+    expect(workspace.piles[0].cover).toBe(f.ids[1]);
+    expect(workspace.piles[1].items).toEqual([f.ids[2]]);
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
@@ -1426,7 +1430,7 @@ test('PUX-2 side arrows leave fitting card-back text unobscured at laptop and na
   try {
     await fillPile(request, f.endpoint, [f.ids[1], f.ids[2]]);
     await page.goto(f.url);
-    const pile = page.getByRole('region', { name: 'Runtime Pile 1', exact: true });
+    const pile = page.locator(`[data-pile-id="${f.piles[0]}"]`);
     const card = pile.getByRole('article', { name: 'Read: NPC', exact: true });
     await card.getByRole('button', { name: 'Flip to back', exact: true }).click();
     await expect(card.getByRole('img', { name: 'Card back: NPC', exact: true })).toBeVisible();
@@ -1464,4 +1468,58 @@ test('PUX-2 side arrows leave fitting card-back text unobscured at laptop and na
   } finally {
     await rm(f.root, { recursive: true, force: true });
   }
+});
+
+test('dynamic piles stay readable, scroll into view and support confirmed deletion', async ({page, request}, info) => {
+  const f = await fixture(request, false, undefined, 0, 0);
+  try {
+    await page.goto(f.url);
+    const piles = page.locator('.runtime-pile');
+    const strip = page.locator('.pile-strip');
+    const create = page.getByRole('button', {name: 'New pile', exact: true});
+    await expect(page.locator('.reading-support-active')).toBeHidden();
+    for (let count = 0; count <= 5; count++) {
+      if (count) {
+        await create.click();
+        await page.getByLabel('Pile name', {exact:true}).fill(`Group ${count}`);
+        await page.getByRole('button', {name: 'Create pile', exact:true}).click();
+        await expect(piles).toHaveCount(count);
+        const visible = await piles.last().boundingBox();
+        expect(visible!.x + visible!.width).toBeLessThanOrEqual((await strip.boundingBox())!.x + (await strip.boundingBox())!.width + 1);
+      }
+      if (![0,1,3,5].includes(count)) continue;
+      for (const [width, height] of [[1280,800],[1440,900],[390,844]]) {
+        await page.setViewportSize({width, height});
+        await expect(create).toBeVisible();
+        const scene = (await page.locator('.scene-slot').boundingBox())!;
+        const region = (await strip.boundingBox())!;
+        if (width < 750) expect(scene.y + scene.height).toBeLessThanOrEqual(region.y);
+        else expect(scene.x + scene.width).toBeLessThanOrEqual(region.x);
+        if (count) expect((await piles.last().boundingBox())!.width).toBeGreaterThan(220);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await page.screenshot({path: info.outputPath(`dynamic-${width}-${count}.png`)});
+      }
+    }
+    await page.setViewportSize({width:1280,height:800});
+    await action(page, 'NPC', 'Move to Group 5');
+    await saved(page);
+    const group = page.getByRole('region', {name:'Runtime Group 5', exact:true});
+    const menu = group.getByRole('button', {name:'Actions for pile Group 5'});
+    await menu.click();
+    await page.getByRole('menuitem', {name:'Move pile earlier'}).click();
+    await expect(piles.nth(3)).toHaveAttribute('aria-label','Runtime Group 5');
+    await menu.click();
+    page.once('dialog', dialog => dialog.dismiss());
+    await page.getByRole('menuitem',{name:'Delete pile'}).click();
+    await expect(group.locator('.pile-count')).toHaveText('1 card');
+    await menu.click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('menuitem',{name:'Delete pile'}).click();
+    await expect(piles).toHaveCount(4);
+    const w = await (await request.get(`${f.endpoint}/workspace`)).json();
+    expect(w.sessionCards[0]).toBe(f.ids[1]);
+    await piles.first().getByRole('button',{name:'Actions for pile Group 1'}).click();
+    await page.getByRole('menuitem',{name:'Delete pile'}).click();
+    await expect(piles).toHaveCount(3);
+  } finally { await rm(f.root, {recursive:true,force:true}); }
 });

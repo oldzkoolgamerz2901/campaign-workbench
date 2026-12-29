@@ -4,6 +4,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 import {
   PlaythroughControllerService,
   WorkspaceData,
+  CardLocation, CreatePile, DeletePile, OrderPiles,
   MoveCard,
   ReorderCards,
   ChooseCover,
@@ -12,7 +13,14 @@ import {
   SceneOverview,
 } from '../../api/generated';
 
+export function cardLocation(id: string): CardLocation {
+  return id === 'SESSION_CARDS' || id === 'USED' ? {kind: id} : {kind: 'PILE', pile: id};
+}
+
 type Command =
+  | { kind: 'create'; body: Omit<CreatePile, 'revision'> }
+  | { kind: 'delete'; body: Omit<DeletePile, 'revision'> }
+  | { kind: 'order'; body: Omit<OrderPiles, 'revision'> }
   | { kind: 'move'; body: Omit<MoveCard, 'revision'> }
   | { kind: 'reorder'; body: Omit<ReorderCards, 'revision'> }
   | { kind: 'cover'; body: Omit<ChooseCover, 'revision'> }
@@ -78,17 +86,26 @@ export class PlayWorkspaceState {
       if (epoch === this.epoch) this.loading.set(false);
     }
   }
-  move(item: string, destination: MoveCard.DestinationEnum, index?: number) {
-    return this.enqueue({ kind: 'move', body: { item, destination, index } });
+  move(item: string, destination: string, index?: number) {
+    return this.enqueue({ kind: 'move', body: { item, destination: cardLocation(destination), index } });
   }
-  reorder(location: ReorderCards.LocationEnum, items: string[]) {
-    return this.enqueue({ kind: 'reorder', body: { location, items } });
+  reorder(location: string, items: string[]) {
+    return this.enqueue({ kind: 'reorder', body: { location: cardLocation(location), items } });
   }
-  cover(pile: ChooseCover.PileEnum, item: string) {
+  cover(pile: string, item: string) {
     return this.enqueue({ kind: 'cover', body: { pile, item } });
   }
-  rename(pile: RenamePile.PileEnum, name: string | null) {
+  rename(pile: string, name: string) {
     return this.enqueue({ kind: 'rename', body: { pile, name } });
+  }
+  create(name: string) {
+    return this.enqueue({kind: 'create', body: { name } });
+  }
+  delete(pile: string, confirmed: boolean) {
+    return this.enqueue({kind: 'delete', body: { pile, confirmed } });
+  }
+  order(piles: string[]) {
+    return this.enqueue({kind: 'order', body: { piles } });
   }
   async transition(body: Omit<TransitionScene, 'revision'>) {
     const epoch = this.epoch;
@@ -107,6 +124,12 @@ export class PlayWorkspaceState {
     const c = pending.command;
     const body = { ...c.body, revision: pending.revision! };
     switch (c.kind) {
+      case 'create':
+        return this.api.createPlayPile(this.campaign, this.session, body as CreatePile, 'body', false, options);
+      case 'delete':
+        return this.api.deletePlayPile(this.campaign, this.session, body as DeletePile, 'body', false, options);
+      case 'order':
+        return this.api.orderPlayPiles(this.campaign, this.session, body as OrderPiles, 'body', false, options);
       case 'move':
         return this.api.movePlayCard(
           this.campaign,
@@ -198,8 +221,11 @@ export class PlayWorkspaceState {
   }
   private describe(command: Command) {
     switch (command.kind) {
+      case 'create': return 'Create pile';
+      case 'delete': return 'Delete pile';
+      case 'order': return 'Order piles';
       case 'move':
-        return `Move card to ${command.body.destination.replaceAll('_', ' ').toLowerCase()}`;
+        return `Move card to ${command.body.destination.kind.replaceAll('_', ' ').toLowerCase()}`;
       case 'reorder':
         return 'Reorder cards';
       case 'cover':

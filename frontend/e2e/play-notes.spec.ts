@@ -59,11 +59,18 @@ test('PlayNotes retain drafts across tabletop interactions, recover Scene contex
       scene = session.items[0].id,
       npc = session.items[1].id;
     await page.goto(`/?campaign=${campaign.id}&session=${session.id}&mode=play&view=prepare`);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const notes = page.locator('play-notes'),
       text = notes.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();
     await text.fill('**The NPC escaped.**');
     await notes.getByLabel('Primary resource', { exact: true }).selectOption(npc);
+    await page.getByRole('navigation', {name: 'Play supporting panel'}).getByRole('button', {name: 'Close'}).click();
+    await expect(page.getByRole('button', {name: 'Show Notes / Document panel'})).toBeFocused();
+    await expect(text).toBeHidden();
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
+    await expect(text).toHaveValue('**The NPC escaped.**');
+
     await page
       .locator('play-tabletop')
       .getByRole('article', { name: 'Read: NPC', exact: true })
@@ -156,6 +163,7 @@ test('PlayNotes retain drafts across tabletop interactions, recover Scene contex
     expect(imported.ok(), await imported.text()).toBe(true);
     const restored = (await imported.json()).sessions[0].id;
     await page.goto(`/?campaign=${campaign.id}&session=${restored}&mode=play&view=prepare`);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await notesView(page, 'History');
     await expect(chronology.locator('article')).toHaveCount(2);
     await expect(notes.getByRole('region', { name: 'Pinned PlayNotes' })).toBeVisible();

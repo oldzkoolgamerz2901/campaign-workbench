@@ -42,8 +42,9 @@ async function fixture(request: APIRequestContext) {
     data: { revision: workspace.revision, preparationRevision: session.revision, scene: ids[0] },
   });
   const active = await (await request.get(`${endpoint}/workspace`)).json();
+  const withPile = await (await request.post(`${endpoint}/workspace` + "/create-pile", {data: {revision: active.revision, name: "Pile 1"}})).json();
   await request.post(`${endpoint}/workspace/move`, {
-    data: { revision: active.revision, item: ids[2], destination: 'PILE_1' },
+    data: { revision: withPile.revision, item: ids[2], destination: {kind: 'PILE', pile: withPile.piles[0].id} },
   });
   return {
     root,
@@ -274,7 +275,7 @@ test('automatic refresh preserves identities/runtime and linked removal confirms
     expect(saved.items).toHaveLength(3);
     expect((await request.get(`${f.base}/drafts/${draftId}`)).ok()).toBe(true);
     const reconciled = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(reconciled.pile1.items).toEqual([]);
+    expect(reconciled.piles[0].items).toEqual([]);
     expect(reconciled.activeSceneItemId).toBe(f.ids[0]);
   } finally {
     await rm(f.root, { recursive: true, force: true });

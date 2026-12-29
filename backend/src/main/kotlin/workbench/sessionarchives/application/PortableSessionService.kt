@@ -30,7 +30,7 @@ class PortableSessionService(private val preparation: PreparationTransfers, priv
         result
     } }
     fun validate(archive: SessionTransfer, illustrated: Boolean): Either<Failure, Unit> = either {
-        ensure(archive.version in 10..15) { invalid() }
+        ensure(archive.workspaceVersion == 2 && archive.version in 10..15) { invalid() }
         preparation.validateContents(Archive(archive.version, archive.sessions), illustrated).bind()
         ensure(archive.notes.size <= 10000 && archive.notes.map { it.id }.distinct().size == archive.notes.size) { invalid() }
         val sessionById = archive.sessions.associateBy { it.id }
@@ -56,7 +56,9 @@ class PortableSessionService(private val preparation: PreparationTransfers, priv
             val restored = preparation.snapshot(campaign, summary.id).bind()
             val ids = original.items.map { it.id }.zip(restored.items.map { it.id }).toMap()
             val workspace = workspaceBySession.getValue(original.id).workspace?.let { w ->
-                w.copy(session = restored.id, revision = 0, sessionCards = w.sessionCards.map(ids::getValue), used = w.used.map(ids::getValue), activeSceneItemId = w.activeSceneItemId?.let(ids::getValue), pile1 = w.pile1.copy(items = w.pile1.items.map(ids::getValue), cover = w.pile1.cover?.let(ids::getValue)), pile2 = w.pile2.copy(items = w.pile2.items.map(ids::getValue), cover = w.pile2.cover?.let(ids::getValue)))
+                w.copy(session = restored.id, revision = 0, sessionCards = w.sessionCards.map(ids::getValue), used = w.used.map(ids::getValue), activeSceneItemId = w.activeSceneItemId?.let(ids::getValue), piles = w.piles.map {
+                    it.copy(items = it.items.map(ids::getValue), cover = it.cover?.let(ids::getValue))
+                })
             }
             workspaces.restore(campaign, restored.id, workspace).bind()
             notes.restore(campaign, restored.id, archive.notes.filter { it.session == original.id }.map {

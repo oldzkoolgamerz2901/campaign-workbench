@@ -133,7 +133,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await expect(reader.getByText('In session', { exact: true })).toBeVisible();
     frozen = await (await request.get(f.endpoint)).json();
     const afterAdd = await (await request.get(`${f.endpoint}/workspace`)).json();
-    expect(afterAdd.pile1).toEqual(runtime.pile1);
+    expect(afterAdd.piles).toEqual(runtime.piles);
     expect(afterAdd.activeSceneItemId).toBe(runtime.activeSceneItemId);
     expect(afterAdd.used).toEqual(runtime.used);
     expect(afterAdd.sessionCards[0]).toBe(frozen.items[2].id);
@@ -166,6 +166,7 @@ test('research, author, prepare, plan, play and update preserve the same session
     await expect(page.getByRole('dialog')).toContainText('Harbour keeper');
     await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
 
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await page
       .getByRole('navigation', { name: 'Play supporting panel' })
       .getByRole('button', { name: 'Notes', exact: true })

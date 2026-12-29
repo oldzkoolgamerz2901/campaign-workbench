@@ -172,6 +172,7 @@ test('C5 refreshes mixed Prepare and active Play while preserving portable evide
     expect(refreshed.items[1].id).toBe(saved.items[1].id);
     expect(refreshed.items[1].markdown).toContain('Latest unfinished body.');
     await page.screenshot({ path: info.outputPath('authored-session-card.png') });
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await page
       .getByRole('navigation', { name: 'Play supporting panel' })
       .getByRole('button', { name: 'Document', exact: true })

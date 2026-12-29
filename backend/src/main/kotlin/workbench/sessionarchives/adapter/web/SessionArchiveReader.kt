@@ -18,7 +18,13 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
         require(bytes.size <= MAX_ARCHIVE)
         val tree = mapper.reader().with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(bytes)
-        fields(tree, "version", "sessions", "workspaces", "notes")
+        val legacy = !tree.has("workspaceVersion")
+        if (legacy) fields(tree, "version", "sessions", "workspaces", "notes")
+        else {
+            fields(tree, "version", "sessions", "workspaces", "notes", "workspaceVersion")
+            integer(tree.path("workspaceVersion"))
+            require(tree.path("workspaceVersion").intValue() == 2)
+        }
         integer(tree.path("version")); require(tree.path("version").intValue() in 10..15)
         val notes = tree.path("notes")
         require(notes.isArray && notes.size() <= 10000)
@@ -53,23 +59,45 @@ class SessionArchiveReader(private val mapper: ObjectMapper) : workbench.session
             fields(record, "session", "workspace"); uuid(record.path("session"))
             val workspace = record.path("workspace")
             if (!workspace.isNull) {
-                fields(workspace, "session", "revision", "sessionCards", "used", "activeSceneItemId", "pile1", "pile2")
+                fields(workspace, "session", "revision", "sessionCards", "used", "activeSceneItemId",
+                    *(if (legacy) arrayOf("pile1", "pile2") else arrayOf("piles")))
                 uuid(workspace.path("session"))
                 val revision = workspace.path("revision")
                 require(revision.isIntegralNumber && revision.canConvertToLong() && revision.longValue() >= 0)
                 if (!workspace.path("activeSceneItemId").isNull) uuid(workspace.path("activeSceneItemId"))
                 for (name in listOf("sessionCards", "used")) ids(workspace.path(name))
-                for (name in listOf("pile1", "pile2")) {
-                    val pile = workspace.path(name)
-                    fields(pile, "name", "items", "cover")
+                val piles = if (legacy) listOf(workspace.path("pile1"), workspace.path("pile2"))
+                    else workspace.path("piles").also { require(it.isArray) }.toList()
+                for (pile in piles) {
+                    if (legacy) fields(pile, "name", "items", "cover")
+                    else {
+                        fields(pile, "id", "name", "items", "cover")
+                        uuid(pile.path("id"))
+                    }
                     val title = pile.path("name")
-                    require(title.isNull || (title.isString && title.asString().isNotBlank() && title.asString().length <= 200))
-                    ids(pile.path("items"))
-                    if (!pile.path("cover").isNull) uuid(pile.path("cover"))
+                    require((legacy && title.isNull) || (title.isString && title.asString().isNotBlank() && title.asString().length <= 200))
+                    val items = pile.path("items")
+                    ids(items)
+                    val cover = pile.path("cover")
+                    if (cover.isNull) require(items.size() == 0) else {
+                        uuid(cover)
+                        require(items.any { it.asString().equals(cover.asString(), ignoreCase = true) })
+                    }
+                }
+                if (legacy) {
+                    val node = workspace as tools.jackson.databind.node.ObjectNode
+                    val cards = node.path("sessionCards")
+                    val merged = node.putArray("sessionCards")
+                    for (pile in piles) pile.path("items").forEach { merged.add(it) }
+                    cards.forEach { merged.add(it) }
+                    node.remove("pile1")
+                    node.remove("pile2")
+                    node.putArray("piles")
                 }
             }
         }
         val contents = tree.deepCopy() as tools.jackson.databind.node.ObjectNode
+        contents.remove("workspaceVersion")
         contents.remove("workspaces"); contents.remove("notes")
         read(mapper.writeValueAsBytes(contents)).map {
             mapper.treeToValue(tree, workbench.sessionarchives.api.SessionTransfer::class.java)

@@ -9,8 +9,7 @@ const workspace = (session = 'session-a'): WorkspaceData => ({
   sessionCards: ['a', 'b', 'c'],
   used: [],
   activeSceneItemId: null,
-  pile1: { name: null, items: [], cover: null },
-  pile2: { name: null, items: [], cover: null },
+  piles: [],
 });
 const tick = async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -40,7 +39,7 @@ describe('Play command lifecycle', () => {
     const first = new Subject<WorkspaceData>(),
       second = new Subject<WorkspaceData>();
     api.movePlayCard.mockReturnValueOnce(first).mockReturnValueOnce(second);
-    const move = state.move('a', 'PILE_1');
+    const move = state.move('a', 'left');
     const used = state.move('b', 'USED');
     await tick();
     expect(api.movePlayCard).toHaveBeenCalledTimes(1);
@@ -49,13 +48,13 @@ describe('Play command lifecycle', () => {
       ...workspace(),
       revision: 5,
       sessionCards: ['b', 'c'],
-      pile1: { name: null, items: ['a'], cover: 'a' },
+      piles: [{ id: 'left', name: 'Left', items: ['a'], cover: 'a' }],
     });
     await tick();
     expect(api.movePlayCard.mock.calls[1][2]).toEqual({
       revision: 5,
       item: 'b',
-      destination: 'USED',
+      destination: {kind: 'USED'},
       index: undefined,
     });
     second.next({
@@ -63,7 +62,7 @@ describe('Play command lifecycle', () => {
       revision: 6,
       sessionCards: ['c'],
       used: ['b'],
-      pile1: { name: null, items: ['a'], cover: 'a' },
+      piles: [{ id: 'left', name: 'Left', items: ['a'], cover: 'a' }],
     });
     expect(await move).toBe(true);
     expect(await used).toBe(true);
@@ -80,7 +79,7 @@ describe('Play command lifecycle', () => {
       expect(state.current()).toEqual(workspace());
       expect(state.retainedAction()).toContain('used');
       expect(await state.flush()).toBe(false);
-      expect(await state.move('b', 'PILE_1')).toBe(false);
+      expect(await state.move('b', 'left')).toBe(false);
       vi.spyOn(window, 'confirm').mockReturnValue(false);
       expect(await state.allowLeave()).toBe(false);
       expect(api.movePlayCard).toHaveBeenCalledTimes(1);
@@ -125,7 +124,7 @@ describe('Play command lifecycle', () => {
     await state.open('campaign-b', 'session-b');
     const next = new Subject<WorkspaceData>();
     api.movePlayCard.mockReturnValueOnce(next);
-    const pending = state.move('b', 'PILE_2');
+    const pending = state.move('b', 'right');
     await tick();
     old.next({ ...workspace(), revision: 5 });
     expect(await saving).toBe(false);

@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { PreparedArtwork } from '../preparation/artwork-sources';
 import {
   Component,
-  HostListener,
+  HostListener, ElementRef,
   computed,
   effect,
   inject,
@@ -226,6 +226,18 @@ export class Workspace implements OnDestroy {
         | DisplayItem
         | undefined) ?? null,
   );
+  readonly drawerOpen = signal(false);
+  readonly supportToggle = viewChild('supportToggle', { read: ElementRef<HTMLButtonElement> });
+  closeDrawer() {
+    this.drawerOpen.set(false);
+    this.supportToggle()?.nativeElement.focus();
+  }
+  toggleSupport() {
+    if (this.reading()) {
+      if (!this.drawerOpen()) this.playPanel.set('notes');
+      this.drawerOpen.update(open => !open);
+    } else this.notesOpen.update(open => !open);
+  }
   readonly playPanel = signal<'notes' | 'document'>('notes');
   readonly sourceReader = viewChild<MarkdownView>('sourceReader');
   readonly source = computed(() => this.state.document(this.item()?.id) ?? null);
@@ -282,7 +294,7 @@ export class Workspace implements OnDestroy {
         this.reading.set(['read', 'play'].includes(params.get('mode') ?? '') && !!id);
         if (this.reading() && !wasReading) {
           this.playPanel.set('notes');
-          this.notesOpen.set(true);
+          this.drawerOpen.set(false);
         }
         if (!id && ['read', 'play'].includes(params.get('mode') ?? '')) this.pendingPlay = true;
         if (this.reading()) void this.openPlayContext();
@@ -305,6 +317,7 @@ export class Workspace implements OnDestroy {
       this.inspectedScene.set(null);
       this.campaignReady.set(false);
       this.playPanel.set('notes');
+      this.drawerOpen.set(false);
       this.notesOpen.set(true);
       void (async () => {
         if (campaign && campaign !== this.library.selected()?.id) {
@@ -464,7 +477,7 @@ export class Workspace implements OnDestroy {
     this.selectReader(id);
     if (this.reading()) {
       this.playPanel.set('document');
-      this.notesOpen.set(true);
+      this.drawerOpen.set(true);
     } else void this.navigate(undefined, 'prepare');
   }
   openPreparedDocument(id: string) {
@@ -484,7 +497,8 @@ export class Workspace implements OnDestroy {
   sessionNotes() {
     this.notesScope.set('session');
     this.playPanel.set('notes');
-    this.notesOpen.set(true);
+    if (this.reading()) this.drawerOpen.set(true);
+    else this.notesOpen.set(true);
   }
   @HostListener('window:keydown.escape') closePanels() {
     this.sessionsOpen.set(false);
@@ -500,7 +514,7 @@ export class Workspace implements OnDestroy {
     this.selectReader(id);
     if (this.reading()) {
       this.playPanel.set('document');
-      this.notesOpen.set(true);
+      this.drawerOpen.set(true);
     }
     const epoch = this.routeEpoch;
     setTimeout(() => {

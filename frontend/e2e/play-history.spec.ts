@@ -89,6 +89,7 @@ test('cross-session history paginates pins and context without changing drafts, 
     await rename(join(root, 'scene.md'), join(root, 'renamed.md'));
     await request.post(`${base}/sources/refresh`);
     await page.goto(`/?campaign=${campaign.id}&session=${current.id}&mode=play&view=prepare`);
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     const panel = page.locator('play-notes'),
       text = panel.getByLabel('PlayNote Markdown', { exact: true });
     await expect(text).toBeEnabled();

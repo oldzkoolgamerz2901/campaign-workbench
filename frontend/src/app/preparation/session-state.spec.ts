@@ -77,8 +77,7 @@ describe('Session working state', () => {
         sessionCards: ['a', 'b', 'c'],
         used: [],
         activeSceneItemId: null,
-        pile1: { name: null, items: [], cover: null },
-        pile2: { name: null, items: [], cover: null },
+        piles: [],
       }),
     );
     await state.open('campaign-a', 'session-a');
@@ -95,7 +94,7 @@ describe('Session working state', () => {
     expect(api.movePlayCard.mock.calls[0][2]).toMatchObject({
       revision: 7,
       item: 'b',
-      destination: 'USED',
+      destination: {kind: 'USED'},
     });
     state.edit({ notes: 'Preparation only' });
     api.saveSession.mockReturnValue(of({ ...initial, revision: 2, notes: 'Preparation only' }));
@@ -117,8 +116,7 @@ describe('Session working state', () => {
         sessionCards: ['b'],
         used: [],
         activeSceneItemId: null,
-        pile1: { name: null, items: [], cover: null },
-        pile2: { name: null, items: [], cover: null },
+        piles: [],
       });
     });
     await state.initializeTable();
@@ -134,8 +132,7 @@ describe('Session working state', () => {
         sessionCards: ['a', 'b'],
         used: [],
         activeSceneItemId: null,
-        pile1: { name: null, items: [], cover: null },
-        pile2: { name: null, items: [], cover: null },
+        piles: [],
       }),
     );
     await state.initializeTable();

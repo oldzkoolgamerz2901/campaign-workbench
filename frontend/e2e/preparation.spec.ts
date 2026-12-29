@@ -130,6 +130,7 @@ test('prepares frozen material, autosaves both note levels, reads and imports po
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('folio-1280.png') });
+    await page.getByRole('button', {name: 'Show Notes / Document panel'}).click();
     await page
       .getByRole('navigation', { name: 'Play supporting panel' })
       .getByRole('button', { name: 'Document', exact: true })

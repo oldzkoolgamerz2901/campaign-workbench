@@ -49,6 +49,8 @@ class CardTableIntegrationTest : StringSpec({
             val unopenedId = archives.restore(other, unopened).getOrNull()!!.sessions.single().id
             context.getBean(WorkspaceTransfers::class.java).snapshot(other, unopenedId).getOrNull() shouldBe null
             var w = play.open(campaign, s.id).getOrNull()!!
+            w.piles shouldBe emptyList()
+            for (name in listOf("Left", "Right")) w = play.create(campaign, s.id, CreatePile(w.revision, name)).getOrNull()!!
             w.sessionCards shouldBe listOf(first, second)
             play.open(campaign, s.id).getOrNull() shouldBe w
             play.open(other, s.id).isLeft() shouldBe true
@@ -60,7 +62,7 @@ class CardTableIntegrationTest : StringSpec({
             play.move(campaign, s.id, MoveCard(w.revision, first, CardLocation.USED)).isLeft() shouldBe true
             play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, second)).isLeft() shouldBe true
             play.move(campaign, s.id, MoveCard(w.revision - 1, second, CardLocation.USED)).leftOrNull()!!.code shouldBe "playthroughs.stale-revision"
-            play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.PILE_1, -1)).isLeft() shouldBe true
+            play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.pile(w.piles[0].id), -1)).isLeft() shouldBe true
             play.reorder(campaign, s.id, ReorderCards(w.revision, CardLocation.SESSION_CARDS, listOf(second, second))).isLeft() shouldBe true
             play.open(campaign, s.id).getOrNull() shouldBe w
             p.open(campaign, s.id).getOrNull() shouldBe s
@@ -91,7 +93,7 @@ class CardTableIntegrationTest : StringSpec({
                 val confirmation = associationPool.submit<Either<Failure, WorkspaceData>> {
                     attempting.countDown()
                     play.transition(campaign, s.id, TransitionScene(w.revision, staleOverview.preparationRevision, first,
-                        listOf(SceneMovement(third, CardLocation.PILE_1))))
+                        listOf(SceneMovement(third, CardLocation.pile(w.piles[0].id)))))
                 }
                 check(attempting.await(10, TimeUnit.SECONDS))
                 try { confirmation.get(150, TimeUnit.MILLISECONDS); error("Scene confirmation bypassed Preparation lock") } catch (_: TimeoutException) { }
@@ -102,63 +104,74 @@ class CardTableIntegrationTest : StringSpec({
             } finally { associationRelease.countDown(); associationPool.shutdownNow() }
             s = p.association(campaign, s.id, first, third, ChangeSceneAssociation(s.revision, true)).getOrNull()!!
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, first,
-                listOf(SceneMovement(third, CardLocation.PILE_1)))).getOrNull()!!
-            w = play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.PILE_1)).getOrNull()!!
-            w.pile1.items shouldBe listOf(third, second)
-            w.pile1.cover shouldBe third
-            w = play.cover(campaign, s.id, ChooseCover(w.revision, PileSlot.PILE_1, second)).getOrNull()!!
-            w = play.reorder(campaign, s.id, ReorderCards(w.revision, CardLocation.PILE_1, listOf(second, third))).getOrNull()!!
-            w.pile1.cover shouldBe second
-            w = play.rename(campaign, s.id, RenamePile(w.revision, PileSlot.PILE_1, "Enemies")).getOrNull()!!
-            play.rename(campaign, s.id, RenamePile(w.revision, PileSlot.PILE_1, " ")).isLeft() shouldBe true
-            play.rename(campaign, s.id, RenamePile(w.revision, PileSlot.PILE_1, "x".repeat(201))).isLeft() shouldBe true
+                listOf(SceneMovement(third, CardLocation.pile(w.piles[0].id))))).getOrNull()!!
+            w = play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.pile(w.piles[0].id))).getOrNull()!!
+            w.piles[0].items shouldBe listOf(third, second)
+            w.piles[0].cover shouldBe third
+            w = play.cover(campaign, s.id, ChooseCover(w.revision, w.piles[0].id, second)).getOrNull()!!
+            w = play.reorder(campaign, s.id, ReorderCards(w.revision, CardLocation.pile(w.piles[0].id), listOf(second, third))).getOrNull()!!
+            w.piles[0].cover shouldBe second
+            w = play.rename(campaign, s.id, RenamePile(w.revision, w.piles[0].id, "Enemies")).getOrNull()!!
+            play.rename(campaign, s.id, RenamePile(w.revision, w.piles[0].id, " ")).isLeft() shouldBe true
+            play.rename(campaign, s.id, RenamePile(w.revision, w.piles[0].id, "x".repeat(201))).isLeft() shouldBe true
             // Keep piles while activating a Scene from Pile 2 removes only that Scene.
-            w = play.move(campaign, s.id, MoveCard(w.revision, third, CardLocation.PILE_2)).getOrNull()!!
+            w = play.move(campaign, s.id, MoveCard(w.revision, third, CardLocation.pile(w.piles[1].id))).getOrNull()!!
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, third)).getOrNull()!!
             w.sessionCards shouldBe listOf(first)
-            w.pile1.items shouldBe listOf(second)
-            w.pile1.cover shouldBe second
-            w.pile2.items shouldBe emptyList()
-            w.pile2.cover shouldBe null
+            w.piles[0].items shouldBe listOf(second)
+            w.piles[0].cover shouldBe second
+            w.piles[1].items shouldBe emptyList()
+            w.piles[1].cover shouldBe null
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, null)).getOrNull()!!
             w.sessionCards shouldBe listOf(third, first)
-            w.pile1.items shouldBe listOf(second)
+            w.piles[0].items shouldBe listOf(second)
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, first,
-                listOf(SceneMovement(third, CardLocation.PILE_1)))).getOrNull()!!
-            w.pile1.items shouldBe listOf(second, third)
+                listOf(SceneMovement(third, CardLocation.pile(w.piles[0].id))))).getOrNull()!!
+            w.piles[0].items shouldBe listOf(second, third)
             // A late invalid index after a valid movement rolls the complete transition back.
             play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, first,
-                listOf(SceneMovement(second, CardLocation.PILE_2), SceneMovement(third, CardLocation.PILE_2, 9)))).isLeft() shouldBe true
+                listOf(SceneMovement(second, CardLocation.pile(w.piles[1].id)), SceneMovement(third, CardLocation.pile(w.piles[1].id), 9)))).isLeft() shouldBe true
             play.open(campaign, s.id).getOrNull() shouldBe w
             // A successful customized transition moves existing cards atomically.
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, first,
-                listOf(SceneMovement(second, CardLocation.PILE_2)))).getOrNull()!!
-            w.pile1.cover shouldBe third
-            w.pile2.cover shouldBe second
+                listOf(SceneMovement(second, CardLocation.pile(w.piles[1].id))))).getOrNull()!!
+            w.piles[0].cover shouldBe third
+            w.piles[1].cover shouldBe second
             w = play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.USED)).getOrNull()!!
-            w = play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.PILE_1, 0)).getOrNull()!!
-            w.pile1.items shouldBe listOf(second, third)
-            w.pile1.cover shouldBe third
-            w = play.cover(campaign, s.id, ChooseCover(w.revision, PileSlot.PILE_1, second)).getOrNull()!!
+            w = play.move(campaign, s.id, MoveCard(w.revision, second, CardLocation.pile(w.piles[0].id), 0)).getOrNull()!!
+            w.piles[0].items shouldBe listOf(second, third)
+            w.piles[0].cover shouldBe third
+            w = play.cover(campaign, s.id, ChooseCover(w.revision, w.piles[0].id, second)).getOrNull()!!
             s = p.save(campaign, s.id, SaveSession(s.revision, s.title, "", s.notes, s.items.filter { it.id != second }.map { ItemNotes(it.id, "") })).getOrNull()!!
             val archive = archives.manifest(campaign, ExportSessions(listOf(s.id))).getOrNull()!!
             archive.version shouldBe 14
             archive.workspaces.single().workspace!!.sessionCards shouldBe emptyList()
             archive.workspaces.single().workspace!!.activeSceneItemId shouldBe first
-            archive.workspaces.single().workspace!!.pile1.items shouldBe listOf(third)
-            archive.workspaces.single().workspace!!.pile1.cover shouldBe third
-            archive.workspaces.single().workspace!!.pile1.name shouldBe "Enemies"
+            archive.workspaces.single().workspace!!.piles[0].items shouldBe listOf(third)
+            archive.workspaces.single().workspace!!.piles[0].cover shouldBe third
+            archive.workspaces.single().workspace!!.piles[0].name shouldBe "Enemies"
             val codec = context.getBean(SessionArchiveCodec::class.java)
             codec.readTransfer(codec.writeTransfer(archive)).getOrNull() shouldBe archive
+            val legacy = context.getBean(ObjectMapper::class.java).valueToTree<ObjectNode>(archive)
+            legacy.remove("workspaceVersion")
+            val old = legacy.path("workspaces")[0].path("workspace") as ObjectNode
+            val piles = old.remove("piles")
+            for ((i, pile) in piles.withIndex()) {
+                (pile as ObjectNode).remove("id")
+                old.set("pile${i + 1}", pile)
+            }
+            val normalized = codec.readTransfer(context.getBean(ObjectMapper::class.java).writeValueAsBytes(legacy)).getOrNull()!!
+            normalized.workspaces.single().workspace!!.piles shouldBe emptyList()
+            normalized.workspaces.single().workspace!!.sessionCards shouldBe listOf(third)
             val before = p.list(other).getOrNull()!!.sessions.size
             val malformed = archive.copy(workspaces = listOf(ArchivedWorkspace(s.id, archive.workspaces.single().workspace!!.copy(sessionCards = listOf(first)))))
             archives.restore(other, malformed).isLeft() shouldBe true
             val savedWorkspace = archive.workspaces.single().workspace!!
             for (bad in listOf(
                 savedWorkspace.copy(activeSceneItemId = UUID.randomUUID()),
-                savedWorkspace.copy(pile1 = savedWorkspace.pile1.copy(items = listOf(third, third))),
-                savedWorkspace.copy(pile1 = savedWorkspace.pile1.copy(cover = UUID.randomUUID())),
-                savedWorkspace.copy(pile2 = savedWorkspace.pile2.copy(cover = third))
+                savedWorkspace.copy(piles = savedWorkspace.piles.mapIndexed { i, pile -> if (i == 0) pile.copy(items = listOf(third, third)) else pile }),
+                savedWorkspace.copy(piles = savedWorkspace.piles.mapIndexed { i, pile -> if (i == 0) pile.copy(cover = UUID.randomUUID()) else pile }),
+                savedWorkspace.copy(piles = savedWorkspace.piles.mapIndexed { i, pile -> if (i == 1) pile.copy(cover = third) else pile })
             )) archives.restore(other, archive.copy(workspaces = listOf(ArchivedWorkspace(s.id, bad)))).isLeft() shouldBe true
             archives.restore(other, archive.copy(workspaces = emptyList())).isLeft() shouldBe true
             p.list(other).getOrNull()!!.sessions.size shouldBe before
@@ -167,7 +180,16 @@ class CardTableIntegrationTest : StringSpec({
             val remap = s.items.map { it.id }.zip(copy.items.map { it.id }).toMap()
             play.open(other, imported).getOrNull()!!.sessionCards shouldBe emptyList()
             play.open(other, imported).getOrNull()!!.activeSceneItemId shouldBe remap.getValue(first)
-            play.open(other, imported).getOrNull()!!.pile1.cover shouldBe remap.getValue(third)
+            play.open(other, imported).getOrNull()!!.piles[0].cover shouldBe remap.getValue(third)
+            val restored = play.open(other, imported).getOrNull()!!
+            restored.piles.map { it.id } shouldBe savedWorkspace.piles.map { it.id }
+            val changed = play.order(other, imported, OrderPiles(restored.revision, restored.piles.reversed().map { it.id })).getOrNull()!!
+            changed.piles shouldBe restored.piles.reversed()
+            play.open(campaign, s.id).getOrNull()!!.piles shouldBe savedWorkspace.piles
+            play.order(other, imported, OrderPiles(changed.revision, List(2) { changed.piles[0].id })).isLeft() shouldBe true
+            val deleted = play.delete(other, imported, DeletePile(changed.revision, changed.piles.last().id, true)).getOrNull()!!
+            deleted.sessionCards shouldBe listOf(remap.getValue(third))
+
             copy.items.map { it.provenance } shouldBe s.items.map { it.provenance }
             copy.items.map { it.id }.intersect(s.items.map { it.id }.toSet()).isEmpty() shouldBe true
             // A late failure in the second module rolls the Preparation import back as well.
@@ -198,7 +220,7 @@ class CardTableIntegrationTest : StringSpec({
                 }
                 check(locked.await(10, TimeUnit.SECONDS))
                 val attempting = CountDownLatch(2)
-                val playWrite = pool.submit<Either<Failure, WorkspaceData>> { attempting.countDown(); play.rename(campaign, s.id, RenamePile(current.revision, PileSlot.PILE_1, "Late")) }
+                val playWrite = pool.submit<Either<Failure, WorkspaceData>> { attempting.countDown(); play.rename(campaign, s.id, RenamePile(current.revision, w.piles[0].id, "Late")) }
                 val export = pool.submit<SessionTransfer> { attempting.countDown(); archives.manifest(campaign, ExportSessions(listOf(s.id))).getOrNull()!! }
                 check(attempting.await(10, TimeUnit.SECONDS))
                 try { playWrite.get(150, TimeUnit.MILLISECONDS); error("Play write bypassed the held campaign lock") } catch (_: TimeoutException) { /* expected lock wait */ }
@@ -209,17 +231,17 @@ class CardTableIntegrationTest : StringSpec({
                 val exported = export.get(15, TimeUnit.SECONDS)
                 exported.sessions.single().notes shouldBe "locked"
                 exported.sessions.single().sceneLinks shouldBe emptyList()
-                exported.workspaces.single().workspace!!.pile1.items shouldBe listOf(third)
+                exported.workspaces.single().workspace!!.piles[0].items shouldBe listOf(third)
                 exported.workspaces.single().workspace!!.activeSceneItemId shouldBe null
-                exported.workspaces.single().workspace!!.pile1.cover shouldBe third
-                play.open(campaign, s.id).getOrNull()!!.pile1.items shouldBe listOf(third)
+                exported.workspaces.single().workspace!!.piles[0].cover shouldBe third
+                play.open(campaign, s.id).getOrNull()!!.piles[0].items shouldBe listOf(third)
             } finally { release.countDown(); pool.shutdownNow() }
             w = play.open(campaign, s.id).getOrNull()!!
             w = play.transition(campaign, s.id, TransitionScene(w.revision, s.revision, third)).getOrNull()!!
             context.close(); context = start()
             p = context.getBean(PreparationService::class.java); play = context.getBean(Playthroughs::class.java)
             p.open(campaign, s.id).getOrNull() shouldBe s
-            play.open(campaign, s.id).getOrNull()!!.pile1.items shouldBe emptyList()
+            play.open(campaign, s.id).getOrNull()!!.piles[0].items shouldBe emptyList()
             play.open(campaign, s.id).getOrNull() shouldBe w
             val reopened = play.open(campaign, s.id).getOrNull()!!
             val cleared = play.transition(campaign, s.id, TransitionScene(reopened.revision, s.revision, null)).getOrNull()!!
@@ -237,7 +259,7 @@ class CardTableIntegrationTest : StringSpec({
             for (bad in listOf("missing-cover", "name", "unknown", "old-active", "revision", "oversized")) {
                 val malformedTree = mapper.valueToTree<ObjectNode>(archive)
                 val workspaceNode = malformedTree.path("workspaces")[0].path("workspace") as ObjectNode
-                val pileNode = workspaceNode.path("pile1") as ObjectNode
+                val pileNode = workspaceNode.path("piles")[0] as ObjectNode
                 when (bad) {
                     "missing-cover" -> pileNode.remove("cover")
                     "name" -> pileNode.put("name", "x".repeat(201))

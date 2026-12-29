@@ -18,10 +18,20 @@
         </div>
       }
     </section>
-    @for (slot of pileSlots; track slot) {
+    <section class="pile-area" aria-label="Piles">
+      <div class="pile-tools"><header><h3>Piles</h3><button class="new-pile" [disabled]="locked()" (click)="startCreate()">New pile</button></header>
+      @if (creating()) {
+        <form (ngSubmit)="createPile()"><label>Pile name <input class="new-name" name="newName" maxlength="200" [ngModel]="newName()" (ngModelChange)="newName.set($event)" /></label>
+          <button [disabled]="locked() || !newName().trim()">Create pile</button>
+          <button type="button" (click)="creating.set(false)">Cancel</button></form>
+      }
+      </div>
+      <div class="pile-strip" cdkScrollable>
+    @for (entry of piles(); track entry.id; let i = $index) {
+      @let slot = entry.id;
       <section
         class="table-slot runtime-pile"
-        [attr.aria-label]="slot === 'PILE_1' ? 'Runtime Pile 1' : 'Runtime Pile 2'"
+        [attr.aria-label]="'Runtime ' + entry.name" [attr.data-pile-id]="slot"
       >
         <header class="pile-heading">
           <div class="pile-name">
@@ -36,8 +46,8 @@
             </button>
           </div>
           <span class="pile-count"
-            >{{ pile(slot).items.length }}
-            {{ pile(slot).items.length === 1 ? 'card' : 'cards' }}</span
+            >{{ entry.items.length }}
+            {{ entry.items.length === 1 ? 'card' : 'cards' }}</span
           >
           <button
             class="show-pile"
@@ -47,6 +57,12 @@
           >
             Show all
           </button>
+          <button [matMenuTriggerFor]="management" [attr.aria-label]="'Actions for pile ' + entry.name">⋯</button>
+          <mat-menu #management="matMenu">
+            <button mat-menu-item [disabled]="locked() || i === 0" (click)="orderPile(i,-1)">Move pile earlier</button>
+            <button mat-menu-item [disabled]="locked() || i === piles().length - 1" (click)="orderPile(i,1)">Move pile later</button>
+            <button mat-menu-item [disabled]="locked()" (click)="deletePile(entry)">Delete pile</button>
+          </mat-menu>
         </header>
         @if (renaming() === slot) {
           <form class="pile-rename" (ngSubmit)="savePileName(slot)">
@@ -60,16 +76,16 @@
                 (ngModelChange)="pileName.set($event)"
                 (keydown.escape)="cancelRename(); $event.stopPropagation()"
             /></label>
-            <button [disabled]="locked()">Save pile name</button>
+            <button [disabled]="locked() || !pileName().trim()">Save pile name</button>
             <button type="button" [disabled]="state.commandBusy()" (click)="cancelRename()">
               Cancel rename
             </button>
           </form>
         }
-        @let cover = item(pile(slot).cover);
+        @let cover = item(entry.cover);
         <div
           class="pile-display"
-          [class.stacked]="pile(slot).items.length > 1"
+          [class.stacked]="entry.items.length > 1"
 
         >
           @if (cover) {
@@ -86,7 +102,7 @@
           }
           <button
             class="cover-arrow previous-cover"
-            [disabled]="locked() || pile(slot).items.length < 2"
+            [disabled]="locked() || entry.items.length < 2"
             (click)="cycle(slot, -1)"
             [attr.aria-label]="'Previous cover: ' + pileTitle(slot)"
           >
@@ -94,7 +110,7 @@
           </button>
           <button
             class="cover-arrow next-cover"
-            [disabled]="locked() || pile(slot).items.length < 2"
+            [disabled]="locked() || entry.items.length < 2"
             (click)="cycle(slot, 1)"
             [attr.aria-label]="'Next cover: ' + pileTitle(slot)"
           >
@@ -106,6 +122,8 @@
         }
       </section>
     }
+      </div>
+    </section>
   </div>
   <div class="collection-heading">
     <h3>
@@ -224,7 +242,7 @@
       (cdkDropListDropped)="drop($event, openedPile())"
       aria-label="Pile cards"
     >
-      @for (item of entries(pile(openedPile()).items); track item.id) {
+      @for (item of entries(pile(openedPile())?.items ?? []); track item.id) {
         <div
           class="pile-entry"
           cdkDrag
@@ -293,8 +311,7 @@
         slot. The previous Scene returns to Session Cards.
       </p>
       <p>
-        Current piles: {{ pileTitle('PILE_1') }} ({{ overview.workspace.pile1.items.length }}),
-        {{ pileTitle('PILE_2') }} ({{ overview.workspace.pile2.items.length }}).
+        Current piles: @for (pile of overview.workspace.piles; track pile.id) { {{ pile.name }} ({{ pile.items.length }}) } @empty { None }
       </p>
       <button
         class="primary"
@@ -321,7 +338,7 @@
               [attr.aria-label]="'Placement: ' + item.title"
             >
               <option value="">Keep current location</option>
-              @for (destination of locations; track destination.id) {
+              @for (destination of locations(); track destination.id) {
                 <option [value]="destination.id">{{ destination.title }}</option>
               }
             </select>
@@ -472,7 +489,7 @@
       <p>{{ edit.title }}</p>
       <label>Destination
         <select [ngModel]="placementDestination()" (ngModelChange)="placementDestination.set($event)">
-          @for (destination of locations; track destination.id) {
+          @for (destination of locations(); track destination.id) {
             @if (destination.id !== edit.source) {
               <option [ngValue]="destination.id">{{ locationTitle(destination.id) }}</option>
             }

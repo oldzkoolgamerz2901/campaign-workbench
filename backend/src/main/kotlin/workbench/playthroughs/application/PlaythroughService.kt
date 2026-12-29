@@ -11,10 +11,10 @@ import java.util.UUID
 
 class PlaythroughService(private val campaigns: Campaigns, private val preparation: PreparedSessions,
     private val store: WorkspaceStore, private val tx: Transactions) : Playthroughs, WorkspaceTransfers {
-    private fun RuntimePile.data() = PileData(name, items, cover)
-    private fun PlayWorkspace.data() = WorkspaceData(session, revision, sessionCards, used, activeSceneItemId, pile1.data(), pile2.data())
+    private fun RuntimePile.data() = PileData(id, name, items, cover)
+    private fun PlayWorkspace.data() = WorkspaceData(session, revision, sessionCards, used, activeSceneItemId, piles.map { it.data() })
     private fun WorkspaceData.domain() = PlayWorkspace(session, revision, sessionCards, used, activeSceneItemId,
-        RuntimePile(pile1.name, pile1.items, pile1.cover), RuntimePile(pile2.name, pile2.items, pile2.cover))
+        piles.map { RuntimePile(it.id, it.name, it.items, it.cover) })
     private fun sceneIds(items: List<PreparedItemData>) = items.filter { item ->
         item.capturedSource?.classification?.let { c -> c.metadata?.type == "scene" && c.issues.none { it.severity == "error" } } == true
     }.map { it.id }.toSet()
@@ -62,38 +62,44 @@ class PlaythroughService(private val campaigns: Campaigns, private val preparati
         after.data()
     } }
     private fun Raise<Failure>.moving(w: PlayWorkspace, item: UUID, destination: CardLocation, index: Int?): PlayWorkspace {
-        ensure(item in w.all() && item != w.activeSceneItemId) { invalid() }
+        ensure(w.accepts(destination) && item in w.all() && item != w.activeSceneItemId) { invalid() }
         val count = w.items(destination).count { it != item }
         ensure(index == null || index in 0..count) { invalid() }
-        // Same-location movement is reordering; preserve the displayed cover.
-        val moved = w.move(item, destination, index)
-        return when {
-            item in w.pile1.items && destination == CardLocation.PILE_1 -> moved.copy(pile1 = moved.pile1.copy(cover = w.pile1.cover))
-            item in w.pile2.items && destination == CardLocation.PILE_2 -> moved.copy(pile2 = moved.pile2.copy(cover = w.pile2.cover))
-            else -> moved
-        }
+        return w.move(item, destination, index)
     }
     override fun move(campaign: UUID, session: UUID, request: MoveCard) = mutate(campaign, session, request.revision) { w, _ ->
         moving(w, request.item, request.destination, request.index)
     }
     override fun reorder(campaign: UUID, session: UUID, request: ReorderCards) = mutate(campaign, session, request.revision) { w, _ ->
-        ensure(request.items.distinct().size == request.items.size && request.items.toSet() == w.items(request.location).toSet()) { invalid() }
+        ensure(w.accepts(request.location) && request.items.distinct().size == request.items.size && request.items.toSet() == w.items(request.location).toSet()) { invalid() }
         w.withItems(request.location, request.items)
     }
     override fun cover(campaign: UUID, session: UUID, request: ChooseCover) = mutate(campaign, session, request.revision) { w, _ ->
-        val pile = if (request.pile == PileSlot.PILE_1) w.pile1 else w.pile2
-        ensure(request.item in pile.items) { invalid() }
-        if (request.pile == PileSlot.PILE_1) w.copy(pile1 = pile.copy(cover = request.item)) else w.copy(pile2 = pile.copy(cover = request.item))
+        ensure(w.piles.any { it.id == request.pile && request.item in it.items }) { invalid() }
+        w.updatePile(request.pile) { it.copy(cover = request.item) }
     }
     override fun rename(campaign: UUID, session: UUID, request: RenamePile) = mutate(campaign, session, request.revision) { w, _ ->
-        ensure(request.name == null || (request.name.isNotBlank() && request.name.length <= 200)) { invalid() }
-        if (request.pile == PileSlot.PILE_1) w.copy(pile1 = w.pile1.copy(name = request.name)) else w.copy(pile2 = w.pile2.copy(name = request.name))
+        ensure(w.piles.any { it.id == request.pile }) { invalid() }
+        w.updatePile(request.pile) { it.copy(name = request.name.trim()) }
+    }
+    override fun create(campaign: UUID, session: UUID, request: CreatePile) = mutate(campaign, session, request.revision) { w, _ ->
+        w.copy(piles = w.piles + RuntimePile(UUID.randomUUID(), request.name.trim()))
+    }
+    override fun delete(campaign: UUID, session: UUID, request: DeletePile) = mutate(campaign, session, request.revision) { w, _ ->
+        val pile = w.piles.singleOrNull { it.id == request.pile } ?: raise(invalid())
+        ensure(pile.items.isEmpty() || request.confirmed) { invalid() }
+        w.copy(piles = w.piles - pile, sessionCards = pile.items + w.sessionCards)
+    }
+    override fun order(campaign: UUID, session: UUID, request: OrderPiles) = mutate(campaign, session, request.revision) { w, _ ->
+        val byId = w.piles.associateBy { it.id }
+        ensure(request.piles.size == byId.size && request.piles.toSet() == byId.keys) { invalid() }
+        w.copy(piles = request.piles.map(byId::getValue))
     }
     override fun transition(campaign: UUID, session: UUID, request: TransitionScene) = mutate(campaign, session, request.revision) { w, snapshot ->
         ensure(request.preparationRevision == snapshot.revision) { Failure.Conflict("playthroughs.stale-scene-context", "Preparation changed. Refresh the Scene overview and review retained choices.") }
         ensure(request.scene == null || request.scene in sceneIds(snapshot.items)) { invalid() }
         ensure(request.movements.size <= 1000 && request.movements.map { it.item }.distinct().size == request.movements.size) { invalid() }
-        val allowed = w.pile1.items + w.pile2.items + (request.scene?.let { related(snapshot, it) } ?: emptyList())
+        val allowed = w.piles.flatMap { it.items } + (request.scene?.let { related(snapshot, it) } ?: emptyList())
         ensure(request.movements.all { it.item in allowed && it.item != request.scene && it.item != w.activeSceneItemId }) { invalid() }
         var next = w
         if (request.scene != w.activeSceneItemId) {

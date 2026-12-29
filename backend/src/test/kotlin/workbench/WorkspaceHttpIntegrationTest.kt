@@ -67,13 +67,26 @@ class WorkspaceHttpIntegrationTest : StringSpec({
                 val cleared = play.open(campaign, session.id).getOrNull()!!
                 cleared.activeSceneItemId shouldBe null
                 cleared.sessionCards shouldBe listOf(first, second)
-                post("move", mapper.writeValueAsString(MoveCard(cleared.revision, first, CardLocation.PILE_1))).statusCode() shouldBe 200
+                post("create-pile", mapper.writeValueAsString(CreatePile(cleared.revision, "Cards"))).statusCode() shouldBe 200
+                val w = play.open(campaign, session.id).getOrNull()!!
+                post("move", mapper.writeValueAsString(MoveCard(w.revision, first, CardLocation.pile(w.piles[0].id)))).statusCode() shouldBe 200
                 val piled = play.open(campaign, session.id).getOrNull()!!
                 post("scene", scene(piled.revision, first)).statusCode() shouldBe 200
                 val selected = play.open(campaign, session.id).getOrNull()!!
-                selected.pile1.items shouldBe emptyList()
-                selected.pile1.cover shouldBe null
+                selected.piles[0].items shouldBe emptyList()
+                selected.piles[0].cover shouldBe null
                 preparation.open(campaign, session.id).getOrNull() shouldBe session
+                val id = selected.piles.single().id
+                val moved = play.move(campaign, session.id, MoveCard(selected.revision, second, CardLocation.pile(id))).getOrNull()!!
+                post("delete-pile", mapper.writeValueAsString(DeletePile(moved.revision, id))).statusCode() shouldBe 400
+                post("delete-pile", mapper.writeValueAsString(DeletePile(selected.revision, id, true))).statusCode() shouldBe 409
+                post("delete-pile", mapper.writeValueAsString(DeletePile(moved.revision, id, true))).statusCode() shouldBe 200
+                play.open(campaign, session.id).getOrNull()!!.sessionCards shouldBe listOf(second)
+                val removed = play.open(campaign, session.id).getOrNull()!!
+                for (destination in listOf(CardLocation.pile(id), CardLocation(LocationKind.PILE), CardLocation(LocationKind.USED, id))) {
+                    post("move", mapper.writeValueAsString(MoveCard(removed.revision, second, destination))).statusCode() shouldBe 400
+                }
+                play.open(campaign, session.id).getOrNull() shouldBe removed
                 val retired = client.send(HttpRequest.newBuilder(URI(endpoint)).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString("{}")).build(), HttpResponse.BodyHandlers.ofString())
                 retired.statusCode() shouldBe 405
